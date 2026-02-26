@@ -171,7 +171,22 @@ def main():
         # Check if data already exists
         existing = session.query(User).first()
         if existing:
-            print("Seed data already exists. Skipping.")
+            # Backfill avatar_url for users that don't have one
+            users_without_avatar = session.query(User).filter(User.avatar_url.is_(None)).all()
+            if users_without_avatar:
+                print(f"Backfilling avatar_url for {len(users_without_avatar)} users...")
+                for u in users_without_avatar:
+                    # Match by email pattern to assign correct avatar
+                    try:
+                        idx = int(u.email.replace("user", "").split("@")[0]) - 1
+                        if 0 <= idx < len(USER_AVATARS):
+                            u.avatar_url = USER_AVATARS[idx]
+                    except (ValueError, IndexError):
+                        u.avatar_url = USER_AVATARS[0]  # fallback
+                session.commit()
+                print("Avatar backfill done.")
+            else:
+                print("Seed data already exists. Skipping.")
             return
 
         users: list[User] = []
