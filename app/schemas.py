@@ -90,6 +90,7 @@ class PetOut(BaseModel):
 class OwnerInfo(BaseModel):
     id: uuid.UUID
     is_verified: bool
+    avatar_url: str | None = None
 
     model_config = {"from_attributes": True}
 

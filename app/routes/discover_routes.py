@@ -105,7 +105,11 @@ async def discover_pets(
 
         pet_out = PetWithOwner.model_validate(orm_pet)
         if orm_pet.owner:
-            pet_out.owner = OwnerInfo(id=orm_pet.owner.id, is_verified=orm_pet.owner.is_verified)
+            pet_out.owner = OwnerInfo(
+                id=orm_pet.owner.id,
+                is_verified=orm_pet.owner.is_verified,
+                avatar_url=orm_pet.owner.avatar_url,
+            )
 
         debug_info = None
         if debug:

@@ -52,6 +52,20 @@ CAT_NAMES = ["Luna", "Milo", "Oliver", "Simba", "Cleo", "Nala", "Whiskers", "Sha
              "Salem", "Pepper", "Mocha", "Toby", "Ziggy", "Socks", "Misty", "Patches", "Oreo", "Boots"]
 OTHER_NAMES = ["Rex", "Coco", "Spike", "Ziggy"]
 
+# One consistent avatar per user — randomuser.me portraits (static URLs)
+USER_AVATARS = [
+    "https://randomuser.me/api/portraits/women/44.jpg",
+    "https://randomuser.me/api/portraits/men/32.jpg",
+    "https://randomuser.me/api/portraits/women/68.jpg",
+    "https://randomuser.me/api/portraits/men/75.jpg",
+    "https://randomuser.me/api/portraits/women/12.jpg",
+    "https://randomuser.me/api/portraits/men/22.jpg",
+    "https://randomuser.me/api/portraits/women/89.jpg",
+    "https://randomuser.me/api/portraits/men/45.jpg",
+    "https://randomuser.me/api/portraits/women/55.jpg",
+    "https://randomuser.me/api/portraits/men/60.jpg",
+]
+
 
 def jitter(base: float, max_offset: float = 0.05) -> float:
     """Add small random offset to lat/lon (~5 km range)."""
@@ -167,6 +181,7 @@ def main():
                 email=f"user{i+1}@petsgram.test",
                 password_hash=hash_password("password123"),
                 is_verified=i < 7,  # first 7 are verified
+                avatar_url=USER_AVATARS[i],
             )
             users.append(u)
             session.add(u)
