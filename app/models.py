@@ -1,0 +1,157 @@
+# File: backend/app/models.py
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _uuid() -> uuid.UUID:
+    return uuid.uuid4()
+
+
+# ---------------------------------------------------------------------------
+# 1) User
+# ---------------------------------------------------------------------------
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    pets = relationship("Pet", back_populates="owner", lazy="selectin")
+
+
+# ---------------------------------------------------------------------------
+# 2) Pet
+# ---------------------------------------------------------------------------
+class Pet(Base):
+    __tablename__ = "pets"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    owner_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    species: Mapped[str] = mapped_column(
+        Enum("dog", "cat", "other", name="species_enum", create_type=True),
+        nullable=False,
+    )
+    breed: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    age_months: Mapped[int] = mapped_column(Integer, nullable=False)
+    size_class: Mapped[str] = mapped_column(
+        Enum("xs", "s", "m", "l", "xl", name="size_enum", create_type=True),
+        nullable=False,
+    )
+    energy_level: Mapped[int] = mapped_column(Integer, nullable=False)  # 1-5
+    temperament_tags: Mapped[list[str] | None] = mapped_column(ARRAY(String), nullable=True, default=list)
+    vaccination_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    aggression_flag: Mapped[bool] = mapped_column(Boolean, default=False)
+    latitude: Mapped[float] = mapped_column(Float, nullable=False)
+    longitude: Mapped[float] = mapped_column(Float, nullable=False)
+    photos: Mapped[list[str] | None] = mapped_column(ARRAY(String), nullable=True, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    owner = relationship("User", back_populates="pets", lazy="joined")
+
+
+# ---------------------------------------------------------------------------
+# 3) Block
+# ---------------------------------------------------------------------------
+class Block(Base):
+    __tablename__ = "blocks"
+    __table_args__ = (
+        UniqueConstraint("blocker_user_id", "blocked_user_id", name="uq_block"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    blocker_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    blocked_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+
+
+# ---------------------------------------------------------------------------
+# 4) Report
+# ---------------------------------------------------------------------------
+class Report(Base):
+    __tablename__ = "reports"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    reporter_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    reported_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    reason: Mapped[str] = mapped_column(String(255), nullable=False)
+    details: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+# ---------------------------------------------------------------------------
+# 5) Match
+# ---------------------------------------------------------------------------
+class Match(Base):
+    __tablename__ = "matches"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    pet_a_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pets.id"), nullable=False)
+    pet_b_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pets.id"), nullable=False)
+    user_a_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    user_b_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    status: Mapped[str] = mapped_column(
+        Enum("pending", "matched", name="match_status_enum", create_type=True),
+        default="matched",
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    pet_a = relationship("Pet", foreign_keys=[pet_a_id], lazy="joined")
+    pet_b = relationship("Pet", foreign_keys=[pet_b_id], lazy="joined")
+
+
+# ---------------------------------------------------------------------------
+# 6) Swipe
+# ---------------------------------------------------------------------------
+class Swipe(Base):
+    __tablename__ = "swipes"
+    __table_args__ = (
+        UniqueConstraint("from_pet_id", "to_pet_id", name="uq_swipe"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    from_pet_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pets.id"), nullable=False)
+    to_pet_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pets.id"), nullable=False)
+    decision: Mapped[str] = mapped_column(
+        Enum("like", "pass", name="swipe_decision_enum", create_type=True),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    from_pet = relationship("Pet", foreign_keys=[from_pet_id], lazy="joined")
+    to_pet = relationship("Pet", foreign_keys=[to_pet_id], lazy="joined")
+
+
+# ---------------------------------------------------------------------------
+# 7) Message
+# ---------------------------------------------------------------------------
+class Message(Base):
+    __tablename__ = "messages"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    match_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("matches.id"), nullable=False)
+    sender_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

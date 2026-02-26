@@ -1,0 +1,22 @@
+databases:
+  - name: petsgram-db
+    plan: free
+    databaseName: petsgram
+    user: petsgram
+
+services:
+  - type: web
+    name: petsgram-api
+    plan: free
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: petsgram-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PORT
+        value: 8000
