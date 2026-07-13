@@ -11,10 +11,34 @@ from app.routes.match_routes import router as match_router
 from app.routes.safety_routes import router as safety_router
 
 app = FastAPI(
-    title="Petsgram API",
+    title="PetsMatch API",
     description="Pet-first social matching platform with safety-first pipeline",
-    version="0.1.0",
+    version="0.2.0",
 )
+
+
+@app.on_event("startup")
+async def startup_create_tables():
+    """Auto-create tables on startup (for SQLite local dev). Safe to call with PostgreSQL too."""
+    from app.db import engine, is_sqlite, Base
+    from app import models  # noqa: F401 — ensure models are imported so Base.metadata is populated
+    if is_sqlite:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        # Auto-seed if empty, or full reseed for a clean demo state when DEMO_RESET=1.
+        try:
+            import subprocess, sys, os
+            backend_dir = os.path.dirname(os.path.dirname(__file__))
+            db_path = os.path.join(backend_dir, "petsmatch.db")
+            demo_reset = os.getenv("DEMO_RESET") == "1"
+            is_empty = os.path.getsize(db_path) < 50000  # small = probably empty
+            if demo_reset or is_empty:
+                # RESET_DB=1 makes seed.py drop all tables and reseed from scratch,
+                # restoring the seeded matches and pending "liked you" state.
+                env = {**os.environ, "RESET_DB": "1"} if demo_reset else os.environ
+                subprocess.run([sys.executable, "seed.py"], cwd=backend_dir, check=False, env=env)
+        except Exception:
+            pass  # seed failure should not block startup
 
 # CORS — allow iOS simulator and local dev
 app.add_middleware(
@@ -60,4 +84,4 @@ app.include_router(safety_router)
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "petsgram"}
+    return {"status": "ok", "service": "petsmatch"}

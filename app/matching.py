@@ -18,6 +18,7 @@ from app.config import (
     DEFAULT_RADIUS_KM,
     DEFAULT_TOP_K,
     LAMBDA_DECAY,
+    MIN_MATCH_SCORE,
     SIZE_CLASSES,
     TEMPERAMENT_TAGS,
 )
@@ -243,6 +244,7 @@ def discover(
     require_verified_owner: bool = False,
     alpha: float = ALPHA,
     lambda_: float = LAMBDA_DECAY,
+    min_score: float = MIN_MATCH_SCORE,
 ) -> list[ScoredCandidate]:
     """
     Implements the full hybrid constrained recommender pipeline:
@@ -265,8 +267,10 @@ def discover(
         if not safety_rules(target, candidate, require_vaccination, require_verified_owner):
             continue
 
-        # Stage 4: score
+        # Stage 4: score, then gate on the minimum match threshold
         final, sim, phi = compute_score(target, candidate, dist_km, alpha, lambda_)
+        if final < min_score:
+            continue
         scored.append(
             ScoredCandidate(
                 pet_id=candidate.id,

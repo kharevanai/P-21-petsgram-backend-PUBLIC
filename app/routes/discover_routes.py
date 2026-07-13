@@ -1,7 +1,8 @@
 # File: backend/app/routes/discover_routes.py
 """
 GET /discover — runs the full hybrid constrained matching pipeline.
-Query params: pet_id, radius_km, k, debug, require_vaccination, require_verified_owner
+Query params: pet_id, radius_km, k, require_vaccination, require_verified_owner
+Always returns the per-candidate score breakdown (distance_km, similarity, etc).
 """
 from __future__ import annotations
 
@@ -43,7 +44,6 @@ async def discover_pets(
     pet_id: uuid.UUID = Query(..., description="Your pet's ID"),
     radius_km: float = Query(DEFAULT_RADIUS_KM, ge=0.1, le=100),
     k: int = Query(DEFAULT_TOP_K, ge=1, le=100),
-    debug: int = Query(0, ge=0, le=1),
     require_vaccination: bool = Query(False),
     require_verified_owner: bool = Query(False),
     db: AsyncSession = Depends(get_db),
@@ -111,14 +111,12 @@ async def discover_pets(
                 avatar_url=orm_pet.owner.avatar_url,
             )
 
-        debug_info = None
-        if debug:
-            debug_info = ScoreBreakdown(
-                distance_km=sc.distance_km,
-                similarity=sc.similarity,
-                distance_penalty=sc.distance_penalty,
-                final_score=sc.final_score,
-            )
+        debug_info = ScoreBreakdown(
+            distance_km=sc.distance_km,
+            similarity=sc.similarity,
+            distance_penalty=sc.distance_penalty,
+            final_score=sc.final_score,
+        )
 
         results.append(DiscoverResult(pet=pet_out, score=sc.final_score, debug=debug_info))
 

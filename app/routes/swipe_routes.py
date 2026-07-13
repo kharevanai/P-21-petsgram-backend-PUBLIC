@@ -1,14 +1,17 @@
 # File: backend/app/routes/swipe_routes.py
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
 from app.auth import get_current_user
 from app.db import get_db
-from app.models import Match, Pet, Swipe, User
-from app.schemas import SwipeCreate, SwipeOut
+from app.models import Block, Match, Pet, Swipe, User
+from app.schemas import OwnerInfo, PetWithOwner, SwipeCreate, SwipeOut
 
 router = APIRouter(prefix="/swipes", tags=["swipes"])
 
@@ -86,3 +89,64 @@ async def create_swipe(
         matched=matched,
         match_id=match_id,
     )
+
+
+@router.get("/liked-you", response_model=list[PetWithOwner])
+async def liked_you(
+    pet_id: uuid.UUID = Query(..., description="Your pet's ID"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Pets that liked my pet where I have not swiped back yet (pending inbound likes)."""
+    # Verify ownership of the pet
+    my_pet_result = await db.execute(select(Pet).where(Pet.id == pet_id))
+    my_pet = my_pet_result.scalar_one_or_none()
+    if not my_pet or my_pet.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not your pet")
+
+    # Pets that liked my pet
+    inbound_result = await db.execute(
+        select(Swipe.from_pet_id).where(
+            and_(Swipe.to_pet_id == pet_id, Swipe.decision == "like")
+        )
+    )
+    inbound_ids = {row[0] for row in inbound_result.all()}
+
+    # Pets I have already swiped on (either direction) are not pending
+    outbound_result = await db.execute(
+        select(Swipe.to_pet_id).where(Swipe.from_pet_id == pet_id)
+    )
+    outbound_ids = {row[0] for row in outbound_result.all()}
+
+    pending_ids = inbound_ids - outbound_ids
+    if not pending_ids:
+        return []
+
+    # Load the pending pets with their owner, excluding blocked pairs
+    block_result = await db.execute(select(Block))
+    blocks = block_result.scalars().all()
+    block_pairs = {(b.blocker_user_id, b.blocked_user_id) for b in blocks}
+
+    pets_result = await db.execute(
+        select(Pet).options(joinedload(Pet.owner)).where(Pet.id.in_(pending_ids))
+    )
+    pets = pets_result.unique().scalars().all()
+
+    out: list[PetWithOwner] = []
+    for pet in pets:
+        # Skip if either user blocked the other
+        if pet.owner and (
+            (current_user.id, pet.owner_id) in block_pairs
+            or (pet.owner_id, current_user.id) in block_pairs
+        ):
+            continue
+        pet_out = PetWithOwner.model_validate(pet)
+        if pet.owner:
+            pet_out.owner = OwnerInfo(
+                id=pet.owner.id,
+                is_verified=pet.owner.is_verified,
+                avatar_url=pet.owner.avatar_url,
+            )
+        out.append(pet_out)
+
+    return out

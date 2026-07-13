@@ -1,13 +1,14 @@
 # File: backend/seed.py
 """
-Seed script: creates 10 users, 20 pets around NYC (40.7128, -74.0060).
-Run: docker compose exec backend python seed.py
+Seed script: creates 20 users, 40 pets around NYC (dogs with curated 4K photos + cats).
+Demo login: van@petsmatch.app / password123 (bots: bot1..bot19@petsmatch.test / password123).
+van@petsmatch.app owns Sunny + Luna, who start with 20 matches (10 each) plus a few
+pending inbound likes so the match-celebration stays testable.
+Run (local SQLite): python seed.py
 """
 import os
 import random
 import uuid
-import urllib.request
-import json
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -17,13 +18,8 @@ from app.db import Base
 from app.models import User, Pet  # noqa: F401
 from app.auth import hash_password
 
-_raw_url = os.getenv(
-    "DATABASE_URL",
-    "postgresql://petsgram:petsgram_secret@db:5432/petsgram",
-)
-# Fix Render's postgres:// and strip asyncpg driver
-SYNC_URL = _raw_url.replace("postgres://", "postgresql://", 1) if _raw_url.startswith("postgres://") else _raw_url
-SYNC_URL = SYNC_URL.replace("postgresql+asyncpg://", "postgresql://")
+from app.config import DATABASE_URL_SYNC
+SYNC_URL = DATABASE_URL_SYNC
 
 # NYC center
 BASE_LAT = 40.7128
@@ -33,24 +29,74 @@ SPECIES_OPTIONS = ["dog", "dog", "dog", "dog", "cat", "cat", "cat", "dog", "cat"
 SIZE_OPTIONS = ["xs", "s", "m", "l", "xl"]
 TAGS = ["friendly", "shy", "playful", "calm", "energetic", "protective", "curious", "independent"]
 
-# Map our breed names to dog.ceo API breed slugs
-DOG_BREED_SLUGS = {
-    "Labrador": "labrador",
-    "Golden Retriever": "retriever/golden",
-    "Bulldog": "bulldog/english",
-    "Poodle": "poodle/standard",
-    "Beagle": "beagle",
-    "Husky": "husky",
-    "Corgi": "corgi/cardigan",
-    "Dachshund": "dachshund",
+# Curated 4K dog photos (Unsplash CDN). Every photo id below was verified
+# to return HTTP 200 before landing here. w=3840 = 4K width, CDN resizes.
+def _u(pid: str) -> str:
+    return f"https://images.unsplash.com/{pid}?auto=format&fit=crop&w=3840&q=80"
+
+
+DOG_PHOTO_POOLS = {
+    "Golden Retriever": [
+        _u("photo-1552053831-71594a27632d"),
+        _u("photo-1561037404-61cd46aa615b"),
+        _u("photo-1601979031925-424e53b6caaa"),
+        _u("photo-1633722715463-d30f4f325e24"),
+        _u("photo-1612774412771-005ed8e861d2"),
+        _u("photo-1576201836106-db1758fd1c97"),
+        _u("photo-1587300003388-59208cc962cb"),
+    ],
+    "Labrador Retriever": [
+        _u("photo-1543466835-00a7907e9de1"),
+        _u("photo-1518717758536-85ae29035b6d"),
+        _u("photo-1591160690555-5debfba289f0"),
+        _u("photo-1534361960057-19889db9621e"),
+        _u("photo-1605897472359-85e4b94d685d"),
+    ],
+    "Siberian Husky": [
+        _u("photo-1605568427561-40dd23c2acea"),
+        _u("photo-1547407139-3c921a66005c"),
+        _u("photo-1590419690008-905895e8fe0d"),
+        _u("photo-1617895153857-82fe79adfcd4"),
+        _u("photo-1548199973-03cce0bbc87b"),
+    ],
+    "Beagle": [
+        _u("photo-1505628346881-b72b27e84530"),
+        _u("photo-1611003228941-98852ba62227"),
+        _u("photo-1612195583950-b8fd34c87093"),
+        _u("photo-1530281700549-e82e7bf110d6"),
+    ],
+    "Corgi": [
+        _u("photo-1612536057832-2ff7ead58194"),
+        _u("photo-1546975490-e8b92a360b24"),
+        _u("photo-1519098901909-b1553a1190af"),
+        _u("photo-1537151625747-768eb6cf92b2"),
+    ],
+    "French Bulldog": [
+        _u("photo-1583337130417-3346a1be7dee"),
+        _u("photo-1583512603805-3cc6b41f3edb"),
+        _u("photo-1583511655857-d19b40a7a54e"),
+        _u("photo-1583511666407-5f06533f2113"),
+    ],
+    "Pug": [
+        _u("photo-1517849845537-4d257902454a"),
+        _u("photo-1592754862816-1a21a4ea2281"),
+    ],
+    "Shiba Inu": [
+        _u("photo-1596492784531-6e6eb5ea9993"),
+        _u("photo-1560807707-8cc77767d783"),
+        _u("photo-1541364983171-a8ba01e95cfc"),
+    ],
+    "Mixed": [
+        _u("photo-1507146426996-ef05306b995a"),
+        _u("photo-1477884213360-7e9d7dcc1e48"),
+        _u("photo-1568572933382-74d440642117"),
+        _u("photo-1558788353-f76d92427f16"),
+        _u("photo-1588943211346-0908a1fb0b01"),
+        _u("photo-1597633425046-08f5110420b5"),
+        _u("photo-1598133894008-61f7fdb8cc3a"),
+        _u("photo-1593134257782-e89567b7718a"),
+    ],
 }
-DOG_BREEDS = list(DOG_BREED_SLUGS.keys())
-CAT_BREEDS = ["Persian", "Siamese", "Maine Coon", "Bengal", "Ragdoll", "Sphynx", "British Shorthair"]
-DOG_NAMES = ["Max", "Buddy", "Charlie", "Cooper", "Rocky", "Bear", "Duke", "Tucker", "Zeus", "Finn",
-             "Milo", "Jack", "Leo", "Ollie", "Teddy", "Loki", "Koda", "Beau", "Ace", "Bruno"]
-CAT_NAMES = ["Luna", "Milo", "Oliver", "Simba", "Cleo", "Nala", "Whiskers", "Shadow", "Ginger", "Felix",
-             "Salem", "Pepper", "Mocha", "Toby", "Ziggy", "Socks", "Misty", "Patches", "Oreo", "Boots"]
-OTHER_NAMES = ["Rex", "Coco", "Spike", "Ziggy"]
 
 # One consistent avatar per user — randomuser.me portraits (static URLs)
 USER_AVATARS = [
@@ -70,22 +116,6 @@ USER_AVATARS = [
 def jitter(base: float, max_offset: float = 0.05) -> float:
     """Add small random offset to lat/lon (~5 km range)."""
     return base + random.uniform(-max_offset, max_offset)
-
-
-def fetch_dog_photos(breed_slug: str, count: int) -> list[str]:
-    """Fetch real dog photos from dog.ceo API (static URLs, same every time for same breed)."""
-    try:
-        url = f"https://dog.ceo/api/breed/{breed_slug}/images"
-        with urllib.request.urlopen(url, timeout=10) as resp:
-            data = json.loads(resp.read())
-            images = data.get("message", [])
-            if len(images) >= count:
-                # Use deterministic slice (not random) so same photos every run
-                return images[:count]
-            return images[:count] if images else []
-    except Exception as e:
-        print(f"  Warning: Could not fetch dog photos for {breed_slug}: {e}")
-        return []
 
 
 CAT_PHOTO_POOL = [
@@ -132,25 +162,16 @@ CAT_PHOTO_POOL = [
 ]
 
 
-def fetch_cat_photos_unused(count: int) -> list[str]:
-    """Unused — cat API requires User-Agent from containers."""
-    return []
-
-
-# Pre-fetch all dog breed photos so each pet of the same breed gets unique photos
-_dog_photo_cache: dict[str, list[str]] = {}
+# Rotating cursor per breed so every dog gets a distinct primary photo.
 _dog_photo_index: dict[str, int] = {}
 
 
 def get_dog_photos(breed: str, count: int) -> list[str]:
-    slug = DOG_BREED_SLUGS.get(breed, "labrador")
-    if slug not in _dog_photo_cache:
-        print(f"  Fetching {breed} ({slug}) photos...")
-        _dog_photo_cache[slug] = fetch_dog_photos(slug, 50)  # fetch plenty
-        _dog_photo_index[slug] = 0
-    idx = _dog_photo_index[slug]
-    photos = _dog_photo_cache[slug][idx:idx + count]
-    _dog_photo_index[slug] = idx + count
+    pool = DOG_PHOTO_POOLS.get(breed, DOG_PHOTO_POOLS["Mixed"])
+    start = _dog_photo_index.get(breed, 0)
+    take = min(count, len(pool))  # never repeat a photo within one pet
+    photos = [pool[(start + j) % len(pool)] for j in range(take)]
+    _dog_photo_index[breed] = start + take
     return photos
 
 
@@ -159,44 +180,58 @@ _cat_photo_index = 0
 
 def get_cat_photos(count: int) -> list[str]:
     global _cat_photo_index
-    photos = CAT_PHOTO_POOL[_cat_photo_index:_cat_photo_index + count]
-    _cat_photo_index += count
+    # Wrap around the pool so we never run dry once cat count grows.
+    n = len(CAT_PHOTO_POOL)
+    photos = [CAT_PHOTO_POOL[(_cat_photo_index + j) % n] for j in range(count)]
+    _cat_photo_index = (_cat_photo_index + count) % n
     return photos
 
 
 def main():
+    from app.models import Swipe, Match, Message
+
     engine = create_engine(SYNC_URL)
 
+    # RESET_DB=1 wipes everything and reseeds fresh (for testing). Otherwise skip if data exists.
+    if os.getenv("RESET_DB") == "1":
+        print("RESET_DB=1: dropping all tables and reseeding fresh...")
+        Base.metadata.drop_all(engine)
+
+    Base.metadata.create_all(engine)  # ensure tables exist (for SQLite)
+
     with Session(engine) as session:
-        # Check if data already exists
         existing = session.query(User).first()
         if existing:
-            # Backfill avatar_url for users that don't have one
-            users_without_avatar = session.query(User).filter(User.avatar_url.is_(None)).all()
-            if users_without_avatar:
-                print(f"Backfilling avatar_url for {len(users_without_avatar)} users...")
-                for u in users_without_avatar:
-                    # Match by email pattern to assign correct avatar
-                    try:
-                        idx = int(u.email.replace("user", "").split("@")[0]) - 1
-                        if 0 <= idx < len(USER_AVATARS):
-                            u.avatar_url = USER_AVATARS[idx]
-                    except (ValueError, IndexError):
-                        u.avatar_url = USER_AVATARS[0]  # fallback
-                session.commit()
-                print("Avatar backfill done.")
-            else:
-                print("Seed data already exists. Skipping.")
+            print("Seed data already exists. Skipping.")
             return
 
+        random.seed(42)  # reproducible
+
+        # Extended avatar pool (20 users)
+        avatars = USER_AVATARS + [
+            "https://randomuser.me/api/portraits/women/33.jpg",
+            "https://randomuser.me/api/portraits/men/41.jpg",
+            "https://randomuser.me/api/portraits/women/77.jpg",
+            "https://randomuser.me/api/portraits/men/55.jpg",
+            "https://randomuser.me/api/portraits/women/21.jpg",
+            "https://randomuser.me/api/portraits/men/18.jpg",
+            "https://randomuser.me/api/portraits/women/91.jpg",
+            "https://randomuser.me/api/portraits/men/66.jpg",
+            "https://randomuser.me/api/portraits/women/42.jpg",
+            "https://randomuser.me/api/portraits/men/29.jpg",
+        ]
+
+        # Create 20 users. user1 is the primary demo account (van@petsmatch.app),
+        # the rest are bot accounts (bot1..bot19@petsmatch.test). All share password123.
         users: list[User] = []
-        for i in range(10):
+        for i in range(20):
+            email = "van@petsmatch.app" if i == 0 else f"bot{i}@petsmatch.test"
             u = User(
                 id=uuid.uuid4(),
-                email=f"user{i+1}@petsgram.test",
+                email=email,
                 password_hash=hash_password("password123"),
-                is_verified=i < 7,  # first 7 are verified
-                avatar_url=USER_AVATARS[i],
+                is_verified=i < 15,
+                avatar_url=avatars[i],
             )
             users.append(u)
             session.add(u)
@@ -204,46 +239,87 @@ def main():
         session.flush()
         print(f"Created {len(users)} users")
 
-        print("Fetching real pet photos from APIs...")
+        # 22 pets: 18 dogs on curated 4K photos + 4 cats. Order matters:
+        # owner = users[i // 2], so pets[0] and pets[1] belong to van@petsmatch.app.
+        pet_configs = [
+            # van@petsmatch.app pets
+            ("dog", "Golden Retriever", "Sunny", "m", 4, ["friendly", "playful", "curious"]),
+            ("dog", "Siberian Husky", "Luna", "l", 5, ["energetic", "independent", "protective"]),
+            # bot1 pets
+            ("dog", "Golden Retriever", "Waffles", "m", 3, ["friendly", "calm", "playful"]),
+            ("dog", "Labrador Retriever", "Moose", "l", 4, ["friendly", "energetic", "protective"]),
+            # bot2 pets
+            ("dog", "Golden Retriever", "Honey", "m", 3, ["calm", "friendly", "curious"]),
+            ("dog", "Siberian Husky", "Storm", "l", 5, ["energetic", "protective", "independent"]),
+            # bot3 pets
+            ("dog", "Beagle", "Ollie", "m", 4, ["playful", "curious", "friendly"]),
+            ("dog", "Beagle", "Biscuit", "m", 3, ["curious", "playful", "calm"]),
+            # bot4 pets
+            ("dog", "Labrador Retriever", "Pepper", "m", 3, ["friendly", "calm", "playful"]),
+            ("dog", "Corgi", "Pretzel", "m", 5, ["energetic", "playful", "friendly"]),
+            # bot5 pets
+            ("dog", "Corgi", "Nori", "m", 4, ["playful", "friendly", "curious"]),
+            ("dog", "French Bulldog", "Gus", "m", 2, ["calm", "friendly"]),
+            # bot6 pets
+            ("dog", "French Bulldog", "Coco", "m", 2, ["calm", "curious", "friendly"]),
+            ("dog", "Pug", "Mochi", "s", 2, ["calm", "playful", "friendly"]),
+            # bot7 pets
+            ("dog", "Shiba Inu", "Kenji", "m", 3, ["independent", "curious", "calm"]),
+            ("dog", "Mixed", "Scout", "m", 4, ["playful", "energetic", "curious"]),
+            # bot8 pets
+            ("dog", "Mixed", "Ziggy", "m", 3, ["friendly", "playful"]),
+            ("dog", "Mixed", "Rocket", "l", 5, ["energetic", "protective", "independent"]),
+            # bot9 pets
+            ("cat", "Siamese", "Miso", "s", 2, ["curious", "independent"]),
+            ("cat", "Maine Coon", "Clover", "l", 3, ["friendly", "calm"]),
+            # bot10 pets
+            ("cat", "Bengal", "Juniper", "m", 4, ["playful", "energetic", "curious"]),
+            ("cat", "British Shorthair", "Sable", "m", 2, ["calm", "independent"]),
+            # bot11 pets
+            ("dog", "Golden Retriever", "Cider", "m", 4, ["friendly", "playful", "calm"]),
+            ("dog", "Labrador Retriever", "Bailey", "l", 4, ["friendly", "energetic", "curious"]),
+            # bot12 pets
+            ("dog", "Siberian Husky", "Blizzard", "l", 5, ["energetic", "independent", "protective"]),
+            ("dog", "Beagle", "Peanut", "m", 3, ["curious", "playful", "friendly"]),
+            # bot13 pets
+            ("dog", "Corgi", "Waddles", "m", 5, ["playful", "friendly", "energetic"]),
+            ("dog", "French Bulldog", "Tofu", "m", 2, ["calm", "friendly", "curious"]),
+            # bot14 pets
+            ("dog", "Pug", "Dumpling", "s", 2, ["calm", "playful", "friendly"]),
+            ("dog", "Shiba Inu", "Yuki", "m", 3, ["independent", "curious", "calm"]),
+            # bot15 pets
+            ("dog", "Mixed", "Bandit", "m", 4, ["playful", "energetic", "curious"]),
+            ("dog", "Mixed", "Clementine", "m", 3, ["friendly", "calm", "playful"]),
+            # bot16 pets
+            ("dog", "Golden Retriever", "Marley", "l", 4, ["friendly", "energetic", "protective"]),
+            ("dog", "Labrador Retriever", "Willow", "m", 3, ["calm", "friendly", "curious"]),
+            # bot17 pets
+            ("dog", "Beagle", "Copper", "m", 4, ["playful", "curious", "energetic"]),
+            ("dog", "Corgi", "Pumpkin", "m", 4, ["playful", "friendly", "curious"]),
+            # bot18 pets
+            ("cat", "Siamese", "Pixel", "s", 3, ["curious", "independent", "playful"]),
+            ("cat", "Maine Coon", "Nimbus", "l", 3, ["friendly", "calm"]),
+            # bot19 pets
+            ("cat", "Bengal", "Saffron", "m", 4, ["playful", "energetic", "curious"]),
+            ("cat", "British Shorthair", "Pebbles", "m", 2, ["calm", "independent"]),
+        ]
+
+        print("Assigning curated pet photos...")
         pets: list[Pet] = []
-        for i in range(20):
-            owner = users[i % 10]  # 2 pets per owner
-            species = SPECIES_OPTIONS[i % len(SPECIES_OPTIONS)]
+        for i, (species, breed, name, size, energy, tags) in enumerate(pet_configs):
+            owner = users[i // 2]
 
-            if species == "dog":
-                name = DOG_NAMES[i % len(DOG_NAMES)]
-                breed = DOG_BREEDS[i % len(DOG_BREEDS)]
-            elif species == "cat":
-                name = CAT_NAMES[i % len(CAT_NAMES)]
-                breed = random.choice(CAT_BREEDS)
-            else:
-                name = OTHER_NAMES[i % len(OTHER_NAMES)]
-                breed = "Iguana"
+            vaccinated = i not in (7, 13)  # Biscuit, Mochi unverified
+            aggressive = i == 17  # Rocket, tests the safety filter
 
-            # Vary size and energy
-            size = SIZE_OPTIONS[i % len(SIZE_OPTIONS)]
-            energy = (i % 5) + 1  # 1-5
-
-            # Pick 2-3 random temperament tags
-            num_tags = random.randint(2, 3)
-            tags = random.sample(TAGS, num_tags)
-
-            # Most pets vaccinated, a few not
-            vaccinated = i not in (3, 7, 15)
-            # One pet with aggression flag
-            aggressive = i == 12
-
-            # Fetch real pet photos from APIs
-            num_photos = random.randint(3, 5)
+            num_photos = 3
             if species == "dog":
                 photos = get_dog_photos(breed, num_photos)
             elif species == "cat":
                 photos = get_cat_photos(num_photos)
             else:
-                # For "other" species, use random dog photos as fallback
-                photos = get_dog_photos("Labrador", num_photos)
+                photos = get_dog_photos("Mixed", num_photos)
 
-            # Fallback if API failed
             if not photos:
                 photos = [f"https://placedog.net/500/500?id={i * 10 + j}" for j in range(num_photos)]
 
@@ -266,17 +342,79 @@ def main():
             pets.append(p)
             session.add(p)
 
-        session.commit()
+        session.flush()
         print(f"Created {len(pets)} pets")
 
+        # ------------------------------------------------------------------
+        # Matches + pending likes for van@petsmatch.app (Sunny + Luna).
+        #
+        # 20 matches: Sunny matches 10 bot pets, Luna matches 10 bot pets.
+        # A real Match needs BOTH swipe directions (van's pet -> bot AND
+        # bot -> van's pet) plus a Match row, mirroring swipe_routes.create_swipe
+        # (pet_a = the pet that swiped last, here van's pet; pet_b = the bot pet).
+        #
+        # Species must line up with the app's matching filter: Sunny + Luna are
+        # dogs, so we only match them with dog pets. Cats stay unmatched.
+        # ------------------------------------------------------------------
+        sunny, luna = pets[0], pets[1]
+
+        # Dog pets owned by bots (skip Sunny/Luna themselves and any cats).
+        # Skip Rocket (aggression_flag) so we never match into a safety-flagged pet.
+        bot_dogs = [
+            p for p in pets[2:]
+            if p.species == "dog" and not p.aggression_flag
+        ]
+
+        # Reserve 3 dogs as PENDING inbound likes (bot liked van, van hasn't
+        # swiped back) so the match-celebration is still testable in Discover.
+        pending_targets = bot_dogs[:3]          # -> Sunny (celebration bots)
+        match_pool = bot_dogs[3:]               # everything else is fair game to match
+
+        # 10 matches for Sunny, 10 for Luna, from distinct bot dogs.
+        sunny_matches = match_pool[0:10]
+        luna_matches = match_pool[10:20]
+
+        def make_match(my_pet, bot_pet):
+            # Both swipe directions (reciprocal like) ...
+            session.add(Swipe(from_pet_id=my_pet.id, to_pet_id=bot_pet.id, decision="like"))
+            session.add(Swipe(from_pet_id=bot_pet.id, to_pet_id=my_pet.id, decision="like"))
+            # ... and the Match row (pet_a = van's pet, matching create_swipe).
+            session.add(Match(
+                pet_a_id=my_pet.id,
+                pet_b_id=bot_pet.id,
+                user_a_id=my_pet.owner_id,
+                user_b_id=bot_pet.owner_id,
+                status="matched",
+            ))
+
+        for bot_pet in sunny_matches:
+            make_match(sunny, bot_pet)
+        for bot_pet in luna_matches:
+            make_match(luna, bot_pet)
+
+        total_matches = len(sunny_matches) + len(luna_matches)
+
+        # Pending inbound likes: bot -> Sunny only (van hasn't swiped back yet).
+        for bot_pet in pending_targets:
+            session.add(Swipe(from_pet_id=bot_pet.id, to_pet_id=sunny.id, decision="like"))
+
+        session.commit()
+        print(f"Created {total_matches} matches "
+              f"(Sunny: {len(sunny_matches)}, Luna: {len(luna_matches)}) and "
+              f"{len(pending_targets)} pending inbound likes.")
+
         # Print summary
-        print("\n--- Seed Data Summary ---")
+        print(f"\n--- Seed Data Summary ({len(users)} users, {len(pets)} pets, "
+              f"{total_matches} matches, {len(pending_targets)} pending likes) ---")
         for u in users:
             owned = [p for p in pets if p.owner_id == u.id]
-            pet_names = ", ".join(f"{p.name} ({p.species}/{p.size_class}, {len(p.photos)} photos)" for p in owned)
+            pet_names = ", ".join(f"{p.name} ({p.species}/{p.size_class})" for p in owned)
             print(f"  {u.email} [verified={u.is_verified}] -> {pet_names}")
 
-        print(f"\nLogin with any user: email=user1@petsgram.test password=password123")
+        print(f"\nLogin: van@petsmatch.app / password123")
+        print(f"  van starts with {total_matches} matches. Pending likes from "
+              f"{', '.join(p.name for p in pending_targets)} -> like them back in "
+              f"Discover to trigger the match celebration.")
         print("Done!")
 
 
