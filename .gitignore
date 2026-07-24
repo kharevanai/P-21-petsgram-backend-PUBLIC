@@ -8,3 +8,6 @@ build/
 
 # Local SQLite dev DB (do not commit)
 petsmatch.db
+
+# Local DB backups made before demo data edits
+petsmatch.db.bak-*
