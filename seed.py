@@ -29,6 +29,16 @@ SPECIES_OPTIONS = ["dog", "dog", "dog", "dog", "cat", "cat", "cat", "dog", "cat"
 SIZE_OPTIONS = ["xs", "s", "m", "l", "xl"]
 TAGS = ["friendly", "shy", "playful", "calm", "energetic", "protective", "curious", "independent"]
 
+# Our own realistic HD photos served from the backend at /uploads. Used as the
+# HERO (first) photo per species so the app card shows a real, on-brand image.
+# Override ASSET_BASE_URL to the Mac's LAN IP when testing on a physical device.
+ASSET_BASE_URL = os.getenv("ASSET_BASE_URL", "http://127.0.0.1:8000")
+LOCAL_HERO_PHOTO = {
+    "dog": f"{ASSET_BASE_URL}/uploads/dog_golden.png",
+    "cat": f"{ASSET_BASE_URL}/uploads/cat_tabby.png",
+    "other": f"{ASSET_BASE_URL}/uploads/bird_cockatiel.png",
+}
+
 # Curated 4K dog photos (Unsplash CDN). Every photo id below was verified
 # to return HTTP 200 before landing here. w=3840 = 4K width, CDN resizes.
 def _u(pid: str) -> str:
@@ -302,12 +312,16 @@ def main():
             # bot19 pets
             ("cat", "Bengal", "Saffron", "m", 4, ["playful", "energetic", "curious"]),
             ("cat", "British Shorthair", "Pebbles", "m", 2, ["calm", "independent"]),
+            # van's third pet: a bird, so the app shows the realistic bird photo
+            ("other", "Cockatiel", "Kiwi", "xs", 3, ["curious", "playful", "friendly"]),
         ]
+        # The trailing bird belongs to van (index 0), not users[i // 2].
+        VAN_BIRD_INDEX = len(pet_configs) - 1
 
         print("Assigning curated pet photos...")
         pets: list[Pet] = []
         for i, (species, breed, name, size, energy, tags) in enumerate(pet_configs):
-            owner = users[i // 2]
+            owner = users[0] if i == VAN_BIRD_INDEX else users[i // 2]
 
             vaccinated = i not in (7, 13)  # Biscuit, Mochi unverified
             aggressive = i == 17  # Rocket, tests the safety filter
@@ -322,6 +336,12 @@ def main():
 
             if not photos:
                 photos = [f"https://placedog.net/500/500?id={i * 10 + j}" for j in range(num_photos)]
+
+            # Kiwi (van's bird) uses our own realistic bird photo since there is
+            # no remote bird source. Other pets keep their varied CDN photos so
+            # matches do not all show the same image.
+            if species == "other":
+                photos = [LOCAL_HERO_PHOTO["other"]] + photos
 
             p = Pet(
                 id=uuid.uuid4(),

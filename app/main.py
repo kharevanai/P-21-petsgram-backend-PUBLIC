@@ -1,6 +1,8 @@
 # File: backend/app/main.py
+import os
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 import time
 
 from app.routes.auth_routes import router as auth_router
@@ -25,20 +27,25 @@ async def startup_create_tables():
     if is_sqlite:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-        # Auto-seed if empty, or full reseed for a clean demo state when DEMO_RESET=1.
+        # Auto-seed only if the DB is empty (first run).
         try:
             import subprocess, sys, os
             backend_dir = os.path.dirname(os.path.dirname(__file__))
             db_path = os.path.join(backend_dir, "petsmatch.db")
-            demo_reset = os.getenv("DEMO_RESET") == "1"
-            is_empty = os.path.getsize(db_path) < 50000  # small = probably empty
-            if demo_reset or is_empty:
-                # RESET_DB=1 makes seed.py drop all tables and reseed from scratch,
-                # restoring the seeded matches and pending "liked you" state.
-                env = {**os.environ, "RESET_DB": "1"} if demo_reset else os.environ
-                subprocess.run([sys.executable, "seed.py"], cwd=backend_dir, check=False, env=env)
+            if os.path.getsize(db_path) < 50000:  # small = probably empty
+                subprocess.run([sys.executable, "seed.py"], cwd=backend_dir, check=False)
         except Exception:
             pass  # seed failure should not block startup
+
+        # DEMO_RESET=1: clear all match state on startup so every demo begins with
+        # zero matches. Keeps users and pets so login and discovery still work.
+        if os.getenv("DEMO_RESET") == "1":
+            from sqlalchemy import delete
+            from app.models import Match, Message, Swipe
+            async with engine.begin() as conn:
+                await conn.execute(delete(Message))
+                await conn.execute(delete(Match))
+                await conn.execute(delete(Swipe))
 
 # CORS — allow iOS simulator and local dev
 app.add_middleware(
@@ -72,6 +79,11 @@ async def rate_limit_middleware(request: Request, call_next):
 
     return await call_next(request)
 
+
+# Serve locally stored pet images at /uploads (seed points some pets here).
+_uploads_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "uploads")
+os.makedirs(_uploads_dir, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=_uploads_dir), name="uploads")
 
 # Include routers
 app.include_router(auth_router)
