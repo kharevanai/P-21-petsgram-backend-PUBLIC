@@ -14,6 +14,7 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
 )
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, is_sqlite
@@ -27,6 +28,13 @@ class UUIDType(TypeDecorator):
     impl = String(36)
     cache_ok = True
 
+    def load_dialect_impl(self, dialect):
+        # Alembic creates these columns as native UUID on PostgreSQL.
+        # as_uuid=False so every driver hands us a string to parse below.
+        if dialect.name == "postgresql":
+            return dialect.type_descriptor(postgresql.UUID(as_uuid=False))
+        return dialect.type_descriptor(String(36))
+
     def process_bind_param(self, value, dialect):
         if value is not None:
             return str(value)
@@ -34,17 +42,28 @@ class UUIDType(TypeDecorator):
 
     def process_result_value(self, value, dialect):
         if value is not None:
+            if isinstance(value, uuid.UUID):
+                return value
             return uuid.UUID(value)
         return value
 
 
 class StringList(TypeDecorator):
-    """List[str] stored as JSON text on SQLite, StringList() on PostgreSQL."""
+    """List[str] stored as JSON text on SQLite, native ARRAY on PostgreSQL."""
     impl = Text
     cache_ok = True
 
+    def load_dialect_impl(self, dialect):
+        # Alembic creates these columns as ARRAY(String) on PostgreSQL, so the
+        # list must pass through untouched there. JSON text is SQLite only.
+        if dialect.name == "postgresql":
+            return dialect.type_descriptor(postgresql.ARRAY(String()))
+        return dialect.type_descriptor(Text())
+
     def process_bind_param(self, value, dialect):
         if value is not None:
+            if dialect.name == "postgresql":
+                return value
             return _json.dumps(value)
         return value
 
