@@ -1,6 +1,6 @@
 # File: backend/seed.py
 """
-Seed script: creates 20 users, 40 pets around NYC (dogs with curated 4K photos + cats).
+Seed script: creates 20 users, 41 pets around NYC (dogs and cats on curated 4K photos).
 Demo login: van@petsmatch.app / password123 (bots: bot1..bot19@petsmatch.test / password123).
 van@petsmatch.app owns Sunny + Luna, who start with 20 matches (10 each) plus a few
 pending inbound likes so the match-celebration stays testable.
@@ -90,11 +90,14 @@ DOG_PHOTO_POOLS = {
     "Pug": [
         _u("photo-1517849845537-4d257902454a"),
         _u("photo-1592754862816-1a21a4ea2281"),
+        _u("photo-1518020382113-a7e8fc38eac9"),
+        _u("photo-1575859431774-2e57ed632664"),
     ],
     "Shiba Inu": [
         _u("photo-1596492784531-6e6eb5ea9993"),
         _u("photo-1560807707-8cc77767d783"),
         _u("photo-1541364983171-a8ba01e95cfc"),
+        _u("photo-1568393691622-c7ba131d63b4"),
     ],
     "Mixed": [
         _u("photo-1507146426996-ef05306b995a"),
@@ -128,81 +131,98 @@ def jitter(base: float, max_offset: float = 0.05) -> float:
     return base + random.uniform(-max_offset, max_offset)
 
 
-CAT_PHOTO_POOL = [
-    "https://cdn2.thecatapi.com/images/5kd.jpg",
-    "https://cdn2.thecatapi.com/images/7jg.jpg",
-    "https://cdn2.thecatapi.com/images/9vd.jpg",
-    "https://cdn2.thecatapi.com/images/abu.jpg",
-    "https://cdn2.thecatapi.com/images/bji.jpg",
-    "https://cdn2.thecatapi.com/images/bok.jpg",
-    "https://cdn2.thecatapi.com/images/bpc.jpg",
-    "https://cdn2.thecatapi.com/images/c6s.jpg",
-    "https://cdn2.thecatapi.com/images/d7j.jpg",
-    "https://cdn2.thecatapi.com/images/MTcyODgwMQ.png",
-    "https://cdn2.thecatapi.com/images/e7-hS3gey.jpg",
-    "https://cdn2.thecatapi.com/images/-R_ccKPYo.jpg",
-    "https://cdn2.thecatapi.com/images/J2qM5HR5K.jpg",
-    "https://cdn2.thecatapi.com/images/C0YfrgcOD.jpg",
-    "https://cdn2.thecatapi.com/images/nT3k2rSnU.png",
-    "https://cdn2.thecatapi.com/images/AYfFc4vOB.jpg",
-    "https://cdn2.thecatapi.com/images/Pqtwt4FCq.jpg",
-    "https://cdn2.thecatapi.com/images/28JWnlpYH.jpg",
-    "https://cdn2.thecatapi.com/images/iRMmnkFTl.png",
-    "https://cdn2.thecatapi.com/images/tSbM4vHB_.png",
-    "https://cdn2.thecatapi.com/images/0XYvRd7oD.jpg",
-    "https://cdn2.thecatapi.com/images/3es.jpg",
-    "https://cdn2.thecatapi.com/images/a4f.jpg",
-    "https://cdn2.thecatapi.com/images/b1l.jpg",
-    "https://cdn2.thecatapi.com/images/bh2.jpg",
-    "https://cdn2.thecatapi.com/images/cnb.jpg",
-    "https://cdn2.thecatapi.com/images/d87.jpg",
-    "https://cdn2.thecatapi.com/images/e1t.jpg",
-    "https://cdn2.thecatapi.com/images/MTUxMjQ0MQ.jpg",
-    "https://cdn2.thecatapi.com/images/MTUxNjYxNQ.jpg",
-    "https://cdn2.thecatapi.com/images/MTUzMDk5MQ.jpg",
-    "https://cdn2.thecatapi.com/images/MTU0MDk4OQ.jpg",
-    "https://cdn2.thecatapi.com/images/MTU4OTczMA.jpg",
-    "https://cdn2.thecatapi.com/images/MTYwMjI2OA.jpg",
-    "https://cdn2.thecatapi.com/images/MTYxNjcxNA.jpg",
-    "https://cdn2.thecatapi.com/images/MTY3ODIyMQ.jpg",
-    "https://cdn2.thecatapi.com/images/MTcyNzM1MQ.jpg",
-    "https://cdn2.thecatapi.com/images/MTc2MTM4NA.jpg",
-    "https://cdn2.thecatapi.com/images/MTc5MTExMA.jpg",
-    "https://cdn2.thecatapi.com/images/MjAxMjc1Ng.jpg",
+# Curated 4K cat photos per breed (Unsplash CDN), same shape as the dog
+# pools. Every photo id below was verified to return HTTP 200 before landing
+# here. No photo id is reused across any pool, dog or cat.
+CAT_PHOTO_POOLS = {
+    "Siamese": [
+        _u("photo-1514888286974-6c03e2ca1dba"),
+        _u("photo-1533738363-b7f9aef128ce"),
+        _u("photo-1573865526739-10659fec78a5"),
+        _u("photo-1592194996308-7b43878e84a6"),
+    ],
+    "Maine Coon": [
+        _u("photo-1518791841217-8f162f1e1131"),
+        _u("photo-1561948955-570b270e7c36"),
+        _u("photo-1495360010541-f48722b34f7d"),
+        _u("photo-1519052537078-e6302a4968d4"),
+    ],
+    "Bengal": [
+        _u("photo-1543852786-1cf6624b9987"),
+        _u("photo-1574158622682-e40e69881006"),
+        _u("photo-1596854407944-bf87f6fdd49e"),
+        _u("photo-1478098711619-5ab0b478d6e6"),
+    ],
+    "British Shorthair": [
+        _u("photo-1548247416-ec66f4900b2e"),
+        _u("photo-1513245543132-31f507417b26"),
+        _u("photo-1529778873920-4da4926a72c2"),
+        _u("photo-1526336024174-e58f5cdd8e13"),
+    ],
+}
+
+# Bird carousel photos shown after the local /uploads hero (verified 200).
+BIRD_PHOTO_POOL = [
+    _u("photo-1552728089-57bdde30beb3"),
+    _u("photo-1444464666168-49d633b86797"),
+    _u("photo-1480044965905-02098d419e96"),
 ]
 
-
-# Rotating cursor per breed so every dog gets a distinct primary photo.
-_dog_photo_index: dict[str, int] = {}
-
-
-def get_dog_photos(breed: str, count: int) -> list[str]:
-    pool = DOG_PHOTO_POOLS.get(breed, DOG_PHOTO_POOLS["Mixed"])
-    start = _dog_photo_index.get(breed, 0)
-    take = min(count, len(pool))  # never repeat a photo within one pet
-    photos = [pool[(start + j) % len(pool)] for j in range(take)]
-    _dog_photo_index[breed] = start + take
-    return photos
-
-
-_cat_photo_index = 0
-
-
-def get_cat_photos(count: int) -> list[str]:
-    global _cat_photo_index
-    # Wrap around the pool so we never run dry once cat count grows.
-    n = len(CAT_PHOTO_POOL)
-    photos = [CAT_PHOTO_POOL[(_cat_photo_index + j) % n] for j in range(count)]
-    _cat_photo_index = (_cat_photo_index + count) % n
-    return photos
+# Canonical species/breed/photos for van's three pets. The cold seed and the
+# warm reset repair pass (demo_routes) both read this, so Luna stays a cat
+# with the same photos everywhere. photos[0] is the local /uploads hero so
+# the cards render even when Unsplash is unreachable.
+VAN_PETS = {
+    "Sunny": {
+        "species": "dog",
+        "breed": "Golden Retriever",
+        "photos": [LOCAL_HERO_PHOTO["dog"]] + DOG_PHOTO_POOLS["Golden Retriever"][:3],
+    },
+    "Luna": {
+        "species": "cat",
+        "breed": "Maine Coon",
+        "photos": [LOCAL_HERO_PHOTO["cat"]] + CAT_PHOTO_POOLS["Maine Coon"][:3],
+    },
+    "Kiwi": {
+        "species": "other",
+        "breed": "Cockatiel",
+        "photos": [LOCAL_HERO_PHOTO["other"]] + BIRD_PHOTO_POOL,
+    },
+}
 
 
-def create_demo_baseline(session, sunny, luna, bot_dogs):
+# Per breed counter so bot heroes never collide: the i-th bot pet of a breed
+# (creation order) gets pool[i % len(pool)] as its hero, then the rest of the
+# pool rotated after it. Deterministic across runs.
+_breed_pet_index: dict[str, int] = {}
+
+
+def get_bot_photos(species: str, breed: str) -> list[str]:
+    pools = DOG_PHOTO_POOLS if species == "dog" else CAT_PHOTO_POOLS
+    pool = pools.get(breed, pools["Mixed" if species == "dog" else "Siamese"])
+    i = _breed_pet_index.get(breed, 0)
+    _breed_pet_index[breed] = i + 1
+    start = i % len(pool)
+    return pool[start:] + pool[:start]
+
+
+def assign_bot_photos(pet) -> list[str]:
+    """Fresh deterministic photos for one bot pet. Used by the warm reset
+    repair pass in demo_routes when a bot hero is a /uploads URL or collides
+    with an already seen hero. Same per breed rotation as the cold seed."""
+    if pet.species not in ("dog", "cat"):
+        return [LOCAL_HERO_PHOTO["other"]] + BIRD_PHOTO_POOL
+    return get_bot_photos(pet.species, pet.breed)
+
+
+def create_demo_baseline(session, sunny, luna, bot_dogs, bot_cats=None):
     """Baseline demo state for van@petsmatch.app: 10 matches each for Sunny
     and Luna plus 3 pending inbound likes for Sunny. bot_dogs must be the
-    bot-owned, non aggression-flagged dogs in creation order. Only calls
-    session.add(), so it works with a sync Session or an AsyncSession.
-    Returns (sunny_matches, luna_matches, pending_targets)."""
+    bot-owned, non aggression-flagged dogs in creation order. bot_cats, when
+    given, are the bot-owned cats: Luna is a cat, so her matches come from
+    the worst scoring cats when at least 10 exist, else from the dog slice.
+    Only calls session.add(), so it works with a sync Session or an
+    AsyncSession. Returns (sunny_matches, luna_matches, pending_targets)."""
     from app.models import Swipe, Match
     from app.matching import compute_score, haversine
 
@@ -215,13 +235,13 @@ def create_demo_baseline(session, sunny, luna, bot_dogs):
 
     s_snap = _pet_to_snapshot(sunny)
 
-    def _score_for_sunny(dog):
-        d_snap = _pet_to_snapshot(dog)
-        dist = haversine(s_snap.latitude, s_snap.longitude,
-                         d_snap.latitude, d_snap.longitude)
-        return compute_score(s_snap, d_snap, dist)[0]
+    def _score_against(t_snap, pet):
+        p_snap = _pet_to_snapshot(pet)
+        dist = haversine(t_snap.latitude, t_snap.longitude,
+                         p_snap.latitude, p_snap.longitude)
+        return compute_score(t_snap, p_snap, dist)[0]
 
-    ranked = sorted(bot_dogs, key=lambda d: (-_score_for_sunny(d), str(d.id)))
+    ranked = sorted(bot_dogs, key=lambda d: (-_score_against(s_snap, d), str(d.id)))
 
     if len(ranked) >= 23:
         pending_targets = ranked[:3]        # best 3 -> Sunny's liked-you row
@@ -232,6 +252,17 @@ def create_demo_baseline(session, sunny, luna, bot_dogs):
         pending_targets = ranked[:3]
         sunny_matches = ranked[3:13]
         luna_matches = ranked[13:23]
+
+    # Luna is a cat: with enough non aggressive bot cats her matches come from
+    # the WORST scoring cats against her (same ranking idea as Sunny), so the
+    # baseline never holds a cross species match the app could not create.
+    # Databases seeded before Luna became a cat hold too few cats and keep the
+    # dog slice above, where Luna is still a dog anyway.
+    cats = [c for c in (bot_cats or []) if not c.aggression_flag]
+    if len(cats) >= 10:
+        l_snap = _pet_to_snapshot(luna)
+        ranked_cats = sorted(cats, key=lambda c: (-_score_against(l_snap, c), str(c.id)))
+        luna_matches = ranked_cats[-10:]
 
     def make_match(my_pet, bot_pet):
         # Both swipe directions (reciprocal like) ...
@@ -313,12 +344,13 @@ def main(allow_drop=None):
         session.flush()
         print(f"Created {len(users)} users")
 
-        # 22 pets: 18 dogs on curated 4K photos + 4 cats. Order matters:
-        # owner = users[i // 2], so pets[0] and pets[1] belong to van@petsmatch.app.
+        # 41 pets: 27 dogs + 13 cats on curated 4K photos + van's bird. Order
+        # matters: owner = users[i // 2], so pets[0] and pets[1] belong to
+        # van@petsmatch.app. Luna is a cat so her matches can be cats too.
         pet_configs = [
             # van@petsmatch.app pets
             ("dog", "Golden Retriever", "Sunny", "m", 4, ["friendly", "playful", "curious"]),
-            ("dog", "Siberian Husky", "Luna", "l", 5, ["energetic", "independent", "protective"]),
+            ("cat", "Maine Coon", "Luna", "l", 5, ["energetic", "independent", "protective"]),
             # bot1 pets
             ("dog", "Golden Retriever", "Waffles", "m", 3, ["friendly", "calm", "playful"]),
             ("dog", "Labrador Retriever", "Moose", "l", 4, ["friendly", "energetic", "protective"]),
@@ -361,15 +393,15 @@ def main(allow_drop=None):
             # bot14 pets
             ("dog", "Pug", "Dumpling", "s", 2, ["calm", "playful", "friendly"]),
             ("dog", "Shiba Inu", "Yuki", "m", 3, ["independent", "curious", "calm"]),
-            # bot15 pets
-            ("dog", "Mixed", "Bandit", "m", 4, ["playful", "energetic", "curious"]),
-            ("dog", "Mixed", "Clementine", "m", 3, ["friendly", "calm", "playful"]),
+            # bot15 pets (cats, so Luna's cat baseline has a big enough pool)
+            ("cat", "Siamese", "Bandit", "m", 4, ["playful", "energetic", "curious"]),
+            ("cat", "Maine Coon", "Clementine", "m", 3, ["friendly", "calm", "playful"]),
             # bot16 pets
             ("dog", "Golden Retriever", "Marley", "l", 4, ["friendly", "energetic", "protective"]),
             ("dog", "Labrador Retriever", "Willow", "m", 3, ["calm", "friendly", "curious"]),
-            # bot17 pets
-            ("dog", "Beagle", "Copper", "m", 4, ["playful", "curious", "energetic"]),
-            ("dog", "Corgi", "Pumpkin", "m", 4, ["playful", "friendly", "curious"]),
+            # bot17 pets (cats, so Luna's cat baseline has a big enough pool)
+            ("cat", "Bengal", "Copper", "m", 4, ["playful", "curious", "energetic"]),
+            ("cat", "British Shorthair", "Pumpkin", "m", 4, ["playful", "friendly", "curious"]),
             # bot18 pets
             ("cat", "Siamese", "Pixel", "s", 3, ["curious", "independent", "playful"]),
             ("cat", "Maine Coon", "Nimbus", "l", 3, ["friendly", "calm"]),
@@ -390,22 +422,17 @@ def main(allow_drop=None):
             vaccinated = i not in (7, 13)  # Biscuit, Mochi unverified
             aggressive = i == 17  # Rocket, tests the safety filter
 
-            num_photos = 3
-            if species == "dog":
-                photos = get_dog_photos(breed, num_photos)
-            elif species == "cat":
-                photos = get_cat_photos(num_photos)
-            else:
-                photos = get_dog_photos("Mixed", num_photos)
-
-            if not photos:
-                photos = [f"https://placedog.net/500/500?id={i * 10 + j}" for j in range(num_photos)]
-
-            # Kiwi (van's bird) uses our own realistic bird photo since there is
-            # no remote bird source. Other pets keep their varied CDN photos so
-            # matches do not all show the same image.
             if species == "other":
-                photos = [LOCAL_HERO_PHOTO["other"]] + photos
+                # Birds keep the local /uploads hero, there is no remote bird
+                # breed pool. Applies to van's Kiwi and any future bot bird.
+                photos = [LOCAL_HERO_PHOTO["other"]] + BIRD_PHOTO_POOL
+            elif owner is users[0]:
+                # Van's pets use the canonical VAN_PETS photos (local /uploads
+                # hero first so cards render even when Unsplash is down),
+                # shared with the warm reset repair pass in demo_routes.
+                photos = list(VAN_PETS[name]["photos"])
+            else:
+                photos = get_bot_photos(species, breed)
 
             p = Pet(
                 id=uuid.uuid4(),
@@ -437,20 +464,24 @@ def main(allow_drop=None):
         # bot -> van's pet) plus a Match row, mirroring swipe_routes.create_swipe
         # (pet_a = the pet that swiped last, here van's pet; pet_b = the bot pet).
         #
-        # Species must line up with the app's matching filter: Sunny + Luna are
-        # dogs, so we only match them with dog pets. Cats stay unmatched.
+        # Species must line up with the app's matching filter: Sunny is a dog
+        # and Luna is a cat, so Sunny matches dogs and Luna matches cats.
         # ------------------------------------------------------------------
         sunny, luna = pets[0], pets[1]
 
-        # Dog pets owned by bots (skip Sunny/Luna themselves and any cats).
+        # Bot owned dogs and cats (skip Sunny/Luna themselves and Kiwi).
         # Skip Rocket (aggression_flag) so we never match into a safety-flagged pet.
         bot_dogs = [
             p for p in pets[2:]
             if p.species == "dog" and not p.aggression_flag
         ]
+        bot_cats = [
+            p for p in pets[2:]
+            if p.species == "cat" and not p.aggression_flag
+        ]
 
         sunny_matches, luna_matches, pending_targets = create_demo_baseline(
-            session, sunny, luna, bot_dogs
+            session, sunny, luna, bot_dogs, bot_cats
         )
 
         total_matches = len(sunny_matches) + len(luna_matches)

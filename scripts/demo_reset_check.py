@@ -96,6 +96,52 @@ def main():
     if elapsed >= 2.0:
         fail(f"second reset took {elapsed:.2f}s, must be under 2s")
 
+    # 7. van's demo pets: exactly one per species, each with its hero photo
+    status, body = call(
+        "POST", "/auth/login",
+        body={"email": "van@petsmatch.app", "password": "password123"},
+    )
+    if status != 200 or not body or not body.get("access_token"):
+        fail(f"van login: expected 200 with access_token, got {status} body={body}")
+    auth = {"Authorization": "Bearer " + body["access_token"]}
+
+    status, pets = call("GET", "/pets/me", auth)
+    if status != 200 or not isinstance(pets, list):
+        fail(f"/pets/me: expected 200 with list, got {status} body={pets}")
+    hero_files = {"dog": "dog_golden", "cat": "cat_tabby", "other": "bird_cockatiel"}
+    for species, fragment in hero_files.items():
+        group = [p for p in pets if p.get("species") == species]
+        if len(group) != 1:
+            names = [(p.get("name"), p.get("species")) for p in pets]
+            fail(f"van pets: expected exactly one {species}, got {len(group)} in {names}")
+        photos = group[0].get("photos") or []
+        hero = photos[0] if photos else ""
+        if fragment not in hero:
+            fail(f"van {species} hero: expected '{fragment}' in first photo, got {hero!r}")
+        if not (hero.startswith("https://") or hero.startswith("http://127.0.0.1")):
+            fail(f"van {species} hero: unexpected URL scheme in {hero!r}")
+
+    # 8. discover for Sunny: full stack, every hero photo distinct
+    sunny = next((p for p in pets if p.get("name") == "Sunny"), None)
+    if not sunny:
+        fail(f"van pets: Sunny not found in {[p.get('name') for p in pets]}")
+    status, results = call("GET", f"/discover?pet_id={sunny['id']}", auth)
+    if status != 200 or not isinstance(results, list):
+        fail(f"/discover: expected 200 with list, got {status} body={results}")
+    if len(results) < 8:
+        fail(f"/discover: expected at least 8 results, got {len(results)}")
+    heroes = []
+    for r in results:
+        photos = (r.get("pet") or {}).get("photos") or []
+        hero = photos[0] if photos else ""
+        if not (hero.startswith("https://") or hero.startswith("http://127.0.0.1")):
+            name = (r.get("pet") or {}).get("name")
+            fail(f"/discover: bad hero URL {hero!r} on pet {name}")
+        heroes.append(hero)
+    if len(set(heroes)) != len(heroes):
+        dupes = sorted({h for h in heroes if heroes.count(h) > 1})
+        fail(f"/discover: duplicate hero photos across results: {dupes}")
+
     print(f"PASS (counts={second}, reset took {elapsed:.2f}s)")
 
 

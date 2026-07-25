@@ -111,27 +111,64 @@ async def demo_reset(
             result = await db.execute(
                 select(Pet)
                 .options(joinedload(Pet.owner))
-                .where(Pet.owner_id == van_id, Pet.name.in_(["Sunny", "Luna"]))
+                .where(Pet.owner_id == van_id)
             )
-            vans = {p.name: p for p in result.scalars().all()}
+            van_pets = result.scalars().all()
+
+            # Repair pass, same transaction as the wipe. Only demo-owned
+            # rows are ever touched here (van_pets by owner_id == van_id,
+            # bot_pets by owner_id in demo_user_ids below).
+            # Van's pets snap back to the canonical species/breed/photos
+            # from seed.VAN_PETS, which is what turns Luna into a cat.
+            for pet in van_pets:
+                canon = seed.VAN_PETS.get(pet.name)
+                if canon is not None:
+                    pet.species = canon["species"]
+                    pet.breed = canon["breed"]
+                    pet.photos = list(canon["photos"])
+
+            bot_pets = (
+                await db.execute(
+                    select(Pet)
+                    .options(joinedload(Pet.owner))
+                    .where(
+                        Pet.owner_id.in_(demo_user_ids),
+                        Pet.owner_id != van_id,
+                    ).order_by(Pet.created_at, Pet.id)
+                )
+            ).scalars().all()
+
+            # Bot pets whose hero (first) photo is a /uploads URL (those are
+            # reserved for van's pets) or duplicates another demo pet's hero
+            # get fresh photos from the shared seed helper, so the discover
+            # stack never repeats card art. Walk in creation order so
+            # reassignment is deterministic across resets.
+            seen_heroes = {p.photos[0] for p in van_pets if p.photos}
+            for pet in bot_pets:
+                hero = pet.photos[0] if pet.photos else None
+                if hero is not None and ("/uploads/" in hero or hero in seen_heroes):
+                    pet.photos = seed.assign_bot_photos(pet)
+                if pet.photos:
+                    seen_heroes.add(pet.photos[0])
+
+            vans = {p.name: p for p in van_pets}
             sunny, luna = vans.get("Sunny"), vans.get("Luna")
             if sunny is not None and luna is not None:
                 # Any order works: create_demo_baseline ranks the pool by
                 # match score itself, so warm resets and the cold seed always
                 # rebuild the identical baseline.
-                bot_dogs = (
-                    await db.execute(
-                        select(Pet)
-                        .options(joinedload(Pet.owner))
-                        .where(
-                            Pet.owner_id.in_(demo_user_ids),
-                            Pet.owner_id != van_id,
-                            Pet.species == "dog",
-                            Pet.aggression_flag.is_(False),
-                        ).order_by(Pet.created_at, Pet.id)
-                    )
-                ).scalars().all()
-                seed.create_demo_baseline(db, sunny, luna, bot_dogs)
+                bot_dogs = [
+                    p for p in bot_pets
+                    if p.species == "dog" and not p.aggression_flag
+                ]
+                # Luna is a cat after the repair pass above: pass the bot cats
+                # so her baseline matches are cats whenever enough exist. The
+                # helper falls back to the dog slice on cat-poor databases.
+                bot_cats = [
+                    p for p in bot_pets
+                    if p.species == "cat" and not p.aggression_flag
+                ]
+                seed.create_demo_baseline(db, sunny, luna, bot_dogs, bot_cats)
 
     # Photo URLs are born public on the server: seed reads ASSET_BASE_URL from
     # env (set to the Render URL there), so no rewrite pass is needed here.
