@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Enum,
     Float,
     ForeignKey,
     Integer,
@@ -108,10 +109,18 @@ class Pet(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
     owner_id: Mapped[uuid.UUID] = mapped_column(UUIDType(), ForeignKey("users.id"), nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
-    species: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Enum names must match alembic 001, on Postgres these are native enum
+    # columns and a plain VARCHAR bind param cannot be compared to them.
+    species: Mapped[str] = mapped_column(
+        Enum("dog", "cat", "other", name="species_enum",
+             native_enum=True, create_constraint=False),
+        nullable=False)
     breed: Mapped[str | None] = mapped_column(String(100), nullable=True)
     age_months: Mapped[int] = mapped_column(Integer, nullable=False)
-    size_class: Mapped[str] = mapped_column(String(5), nullable=False)
+    size_class: Mapped[str] = mapped_column(
+        Enum("xs", "s", "m", "l", "xl", name="size_enum",
+             native_enum=True, create_constraint=False),
+        nullable=False)
     energy_level: Mapped[int] = mapped_column(Integer, nullable=False)  # 1-5
     temperament_tags: Mapped[list[str] | None] = mapped_column(StringList(), nullable=True, default=list)
     vaccination_verified: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -163,7 +172,10 @@ class Match(Base):
     pet_b_id: Mapped[uuid.UUID] = mapped_column(UUIDType(), ForeignKey("pets.id"), nullable=False)
     user_a_id: Mapped[uuid.UUID] = mapped_column(UUIDType(), ForeignKey("users.id"), nullable=False)
     user_b_id: Mapped[uuid.UUID] = mapped_column(UUIDType(), ForeignKey("users.id"), nullable=False)
-    status: Mapped[str] = mapped_column(String(20), default="matched")
+    status: Mapped[str] = mapped_column(
+        Enum("pending", "matched", name="match_status_enum",
+             native_enum=True, create_constraint=False),
+        default="matched")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     pet_a = relationship("Pet", foreign_keys=[pet_a_id], lazy="joined")
@@ -182,7 +194,10 @@ class Swipe(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
     from_pet_id: Mapped[uuid.UUID] = mapped_column(UUIDType(), ForeignKey("pets.id"), nullable=False)
     to_pet_id: Mapped[uuid.UUID] = mapped_column(UUIDType(), ForeignKey("pets.id"), nullable=False)
-    decision: Mapped[str] = mapped_column(String(10), nullable=False)
+    decision: Mapped[str] = mapped_column(
+        Enum("like", "pass", name="swipe_decision_enum",
+             native_enum=True, create_constraint=False),
+        nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     from_pet = relationship("Pet", foreign_keys=[from_pet_id], lazy="joined")

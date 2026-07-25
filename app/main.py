@@ -11,6 +11,7 @@ from app.routes.discover_routes import router as discover_router
 from app.routes.swipe_routes import router as swipe_router
 from app.routes.match_routes import router as match_router
 from app.routes.safety_routes import router as safety_router
+from app.routes.demo_routes import router as demo_router
 
 app = FastAPI(
     title="PetsMatch API",
@@ -92,6 +93,7 @@ app.include_router(discover_router)
 app.include_router(swipe_router)
 app.include_router(match_router)
 app.include_router(safety_router)
+app.include_router(demo_router)
 
 
 @app.get("/health")

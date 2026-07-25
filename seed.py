@@ -197,13 +197,77 @@ def get_cat_photos(count: int) -> list[str]:
     return photos
 
 
-def main():
+def create_demo_baseline(session, sunny, luna, bot_dogs):
+    """Baseline demo state for van@petsmatch.app: 10 matches each for Sunny
+    and Luna plus 3 pending inbound likes for Sunny. bot_dogs must be the
+    bot-owned, non aggression-flagged dogs in creation order. Only calls
+    session.add(), so it works with a sync Session or an AsyncSession.
+    Returns (sunny_matches, luna_matches, pending_targets)."""
+    from app.models import Swipe, Match
+    from app.matching import compute_score, haversine
+
+    # Rank bot dogs by match score against Sunny so the baseline never drains
+    # the discover stack: the BEST scorers stay unswiped (and the top 3 become
+    # the pending inbound likes), while matches consume the WORST scorers,
+    # which the 0.70 discover gate would hide anyway. Deterministic (id
+    # tiebreaker) so warm resets rebuild the identical baseline every time.
+    from app.routes.discover_routes import _pet_to_snapshot
+
+    s_snap = _pet_to_snapshot(sunny)
+
+    def _score_for_sunny(dog):
+        d_snap = _pet_to_snapshot(dog)
+        dist = haversine(s_snap.latitude, s_snap.longitude,
+                         d_snap.latitude, d_snap.longitude)
+        return compute_score(s_snap, d_snap, dist)[0]
+
+    ranked = sorted(bot_dogs, key=lambda d: (-_score_for_sunny(d), str(d.id)))
+
+    if len(ranked) >= 23:
+        pending_targets = ranked[:3]        # best 3 -> Sunny's liked-you row
+        sunny_matches = ranked[-10:]        # worst scorers become the matches
+        luna_matches = ranked[-20:-10]
+    else:
+        # Tiny pool fallback: old creation-order slicing, nothing crashes.
+        pending_targets = ranked[:3]
+        sunny_matches = ranked[3:13]
+        luna_matches = ranked[13:23]
+
+    def make_match(my_pet, bot_pet):
+        # Both swipe directions (reciprocal like) ...
+        session.add(Swipe(from_pet_id=my_pet.id, to_pet_id=bot_pet.id, decision="like"))
+        session.add(Swipe(from_pet_id=bot_pet.id, to_pet_id=my_pet.id, decision="like"))
+        # ... and the Match row (pet_a = van's pet, matching create_swipe).
+        session.add(Match(
+            pet_a_id=my_pet.id,
+            pet_b_id=bot_pet.id,
+            user_a_id=my_pet.owner_id,
+            user_b_id=bot_pet.owner_id,
+            status="matched",
+        ))
+
+    for bot_pet in sunny_matches:
+        make_match(sunny, bot_pet)
+    for bot_pet in luna_matches:
+        make_match(luna, bot_pet)
+
+    # Pending inbound likes: bot -> Sunny only (van hasn't swiped back yet).
+    for bot_pet in pending_targets:
+        session.add(Swipe(from_pet_id=bot_pet.id, to_pet_id=sunny.id, decision="like"))
+
+    return sunny_matches, luna_matches, pending_targets
+
+
+def main(allow_drop=None):
     from app.models import Swipe, Match, Message
 
     engine = create_engine(SYNC_URL)
 
     # RESET_DB=1 wipes everything and reseeds fresh (for testing). Otherwise skip if data exists.
-    if os.getenv("RESET_DB") == "1":
+    # Callers can force the drop off with allow_drop=False (the /demo/reset
+    # endpoint does, so a stray RESET_DB on the server never wipes real users).
+    drop = allow_drop if allow_drop is not None else os.getenv("RESET_DB") == "1"
+    if drop:
         print("RESET_DB=1: dropping all tables and reseeding fresh...")
         Base.metadata.drop_all(engine)
 
@@ -385,38 +449,11 @@ def main():
             if p.species == "dog" and not p.aggression_flag
         ]
 
-        # Reserve 3 dogs as PENDING inbound likes (bot liked van, van hasn't
-        # swiped back) so the match-celebration is still testable in Discover.
-        pending_targets = bot_dogs[:3]          # -> Sunny (celebration bots)
-        match_pool = bot_dogs[3:]               # everything else is fair game to match
-
-        # 10 matches for Sunny, 10 for Luna, from distinct bot dogs.
-        sunny_matches = match_pool[0:10]
-        luna_matches = match_pool[10:20]
-
-        def make_match(my_pet, bot_pet):
-            # Both swipe directions (reciprocal like) ...
-            session.add(Swipe(from_pet_id=my_pet.id, to_pet_id=bot_pet.id, decision="like"))
-            session.add(Swipe(from_pet_id=bot_pet.id, to_pet_id=my_pet.id, decision="like"))
-            # ... and the Match row (pet_a = van's pet, matching create_swipe).
-            session.add(Match(
-                pet_a_id=my_pet.id,
-                pet_b_id=bot_pet.id,
-                user_a_id=my_pet.owner_id,
-                user_b_id=bot_pet.owner_id,
-                status="matched",
-            ))
-
-        for bot_pet in sunny_matches:
-            make_match(sunny, bot_pet)
-        for bot_pet in luna_matches:
-            make_match(luna, bot_pet)
+        sunny_matches, luna_matches, pending_targets = create_demo_baseline(
+            session, sunny, luna, bot_dogs
+        )
 
         total_matches = len(sunny_matches) + len(luna_matches)
-
-        # Pending inbound likes: bot -> Sunny only (van hasn't swiped back yet).
-        for bot_pet in pending_targets:
-            session.add(Swipe(from_pet_id=bot_pet.id, to_pet_id=sunny.id, decision="like"))
 
         session.commit()
         print(f"Created {total_matches} matches "
