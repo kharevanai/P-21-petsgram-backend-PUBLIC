@@ -121,26 +121,78 @@ def main():
         if not (hero.startswith("https://") or hero.startswith("http://127.0.0.1")):
             fail(f"van {species} hero: unexpected URL scheme in {hero!r}")
 
-    # 8. discover for Sunny: full stack, every hero photo distinct
-    sunny = next((p for p in pets if p.get("name") == "Sunny"), None)
-    if not sunny:
-        fail(f"van pets: Sunny not found in {[p.get('name') for p in pets]}")
-    status, results = call("GET", f"/discover?pet_id={sunny['id']}", auth)
-    if status != 200 or not isinstance(results, list):
-        fail(f"/discover: expected 200 with list, got {status} body={results}")
-    if len(results) < 8:
-        fail(f"/discover: expected at least 8 results, got {len(results)}")
-    heroes = []
-    for r in results:
-        photos = (r.get("pet") or {}).get("photos") or []
-        hero = photos[0] if photos else ""
-        if not (hero.startswith("https://") or hero.startswith("http://127.0.0.1")):
-            name = (r.get("pet") or {}).get("name")
-            fail(f"/discover: bad hero URL {hero!r} on pet {name}")
-        heroes.append(hero)
-    if len(set(heroes)) != len(heroes):
-        dupes = sorted({h for h in heroes if heroes.count(h) > 1})
-        fail(f"/discover: duplicate hero photos across results: {dupes}")
+    # 8. van's pets are named exactly Dog, Cat, Bird
+    names = sorted(p.get("name") or "" for p in pets)
+    if names != ["Bird", "Cat", "Dog"]:
+        fail(f"van pets: expected exactly Dog, Cat, Bird, got {names}")
+
+    # 9. discover per van pet: own species only, full stack, distinct heroes
+    min_stack = {"Dog": 8, "Cat": 8, "Bird": 6}
+    for pet in pets:
+        name = pet.get("name")
+        status, results = call("GET", f"/discover?pet_id={pet['id']}", auth)
+        if status != 200 or not isinstance(results, list):
+            fail(f"/discover {name}: expected 200 with list, got {status} body={results}")
+        if len(results) < min_stack[name]:
+            fail(f"/discover {name}: expected at least {min_stack[name]} results, "
+                 f"got {len(results)}")
+        heroes = []
+        for r in results:
+            cand = r.get("pet") or {}
+            if cand.get("species") != pet.get("species"):
+                fail(f"/discover {name}: cross species candidate {cand.get('name')} "
+                     f"({cand.get('species')} vs {pet.get('species')})")
+            photos = cand.get("photos") or []
+            hero = photos[0] if photos else ""
+            if not (hero.startswith("https://") or hero.startswith("http://127.0.0.1")):
+                fail(f"/discover {name}: bad hero URL {hero!r} on pet {cand.get('name')}")
+            heroes.append(hero)
+        if len(set(heroes)) != len(heroes):
+            dupes = sorted({h for h in heroes if heroes.count(h) > 1})
+            fail(f"/discover {name}: duplicate hero photos across results: {dupes}")
+
+    # 10. full=1 hard reset: a real user and their pet survive, demo rebuilt
+    email2 = f"fullcheck+{os.getpid()}@example.com"
+    status, body = call("POST", "/auth/register", body={"email": email2, "password": password})
+    if status != 201 or not body or not body.get("access_token"):
+        fail(f"full: register expected 201 with access_token, got {status} body={body}")
+    real_auth = {"Authorization": "Bearer " + body["access_token"]}
+    pet_body = {
+        "name": "Rex", "species": "dog", "breed": "Mixed", "age_months": 24,
+        "size_class": "m", "energy_level": 3, "temperament_tags": ["friendly"],
+        "latitude": 40.7, "longitude": -74.0, "photos": [],
+    }
+    status, body = call("POST", "/pets", real_auth, pet_body)
+    if status != 201 or not body or not body.get("id"):
+        fail(f"full: create pet expected 201 with id, got {status} body={body}")
+    real_pet_id = body["id"]
+
+    status, body = call("POST", "/demo/reset?full=1", {"X-Demo-Secret": SECRET})
+    if status != 200 or not body or body.get("status") != "ok":
+        fail(f"full reset: expected 200 ok, got {status} body={body}")
+
+    status, body = call("POST", "/auth/login", body={"email": email2, "password": password})
+    if status != 200 or not body or not body.get("access_token"):
+        fail(f"full reset: real user {email2} did not survive, got {status} body={body}")
+    real_auth = {"Authorization": "Bearer " + body["access_token"]}
+    status, body = call("GET", "/pets/me", real_auth)
+    if status != 200 or not isinstance(body, list) or not any(
+        p.get("id") == real_pet_id for p in body
+    ):
+        fail(f"full reset: real pet {real_pet_id} did not survive, got {status} body={body}")
+
+    # demo shape rebuilt from scratch: van logs in with the three canonical pets
+    status, body = call(
+        "POST", "/auth/login",
+        body={"email": "van@petsmatch.app", "password": "password123"},
+    )
+    if status != 200 or not body or not body.get("access_token"):
+        fail(f"full reset: van login failed, got {status} body={body}")
+    status, pets2 = call("GET", "/pets/me", {"Authorization": "Bearer " + body["access_token"]})
+    if status != 200 or not isinstance(pets2, list) or sorted(
+        p.get("name") or "" for p in pets2
+    ) != ["Bird", "Cat", "Dog"]:
+        fail(f"full reset: van pets not rebuilt, got {status} body={pets2}")
 
     print(f"PASS (counts={second}, reset took {elapsed:.2f}s)")
 

@@ -1,8 +1,8 @@
 # File: backend/seed.py
 """
-Seed script: creates 20 users, 41 pets around NYC (dogs and cats on curated 4K photos).
+Seed script: creates 20 users, 41 pets around NYC (dogs, cats, birds on curated 4K photos).
 Demo login: van@petsmatch.app / password123 (bots: bot1..bot19@petsmatch.test / password123).
-van@petsmatch.app owns Sunny + Luna, who start with 20 matches (10 each) plus a few
+van@petsmatch.app owns Dog + Cat + Bird, who start with baseline matches plus a few
 pending inbound likes so the match-celebration stays testable.
 Run (local SQLite): python seed.py
 """
@@ -25,7 +25,6 @@ SYNC_URL = DATABASE_URL_SYNC
 BASE_LAT = 40.7128
 BASE_LON = -74.0060
 
-SPECIES_OPTIONS = ["dog", "dog", "dog", "dog", "cat", "cat", "cat", "dog", "cat", "other"]
 SIZE_OPTIONS = ["xs", "s", "m", "l", "xl"]
 TAGS = ["friendly", "shy", "playful", "calm", "energetic", "protective", "curious", "independent"]
 
@@ -161,32 +160,52 @@ CAT_PHOTO_POOLS = {
     ],
 }
 
-# Bird carousel photos shown after the local /uploads hero (verified 200).
-BIRD_PHOTO_POOL = [
-    _u("photo-1552728089-57bdde30beb3"),
-    _u("photo-1444464666168-49d633b86797"),
-    _u("photo-1480044965905-02098d419e96"),
-]
+# Curated 4K bird photos per breed (Unsplash CDN), same shape as the dog and
+# cat pools. Every photo id below was verified to return HTTP 200 before
+# landing here. No photo id is reused across any pool.
+BIRD_PHOTO_POOLS = {
+    "Cockatiel": [
+        _u("photo-1517101724602-c257fe568157"),
+        _u("photo-1444464666168-49d633b86797"),
+        _u("photo-1480044965905-02098d419e96"),
+    ],
+    "Parakeet": [
+        _u("photo-1552728089-57bdde30beb3"),
+        _u("photo-1522858547137-f1dcec554f55"),
+        _u("photo-1555169062-013468b47731"),
+    ],
+    "Macaw": [
+        _u("photo-1452570053594-1b985d6ea890"),
+        _u("photo-1544923408-75c5cef46f14"),
+        _u("photo-1549608276-5786777e6587"),
+        _u("photo-1544181093-c712fb401bdc"),
+    ],
+}
 
-# Canonical species/breed/photos for van's three pets. The cold seed and the
-# warm reset repair pass (demo_routes) both read this, so Luna stays a cat
-# with the same photos everywhere. photos[0] is the local /uploads hero so
-# the cards render even when Unsplash is unreachable.
+# Canonical name/species/breed/photos for van's three pets, keyed by their
+# literal species names. The cold seed and the warm reset repair pass
+# (demo_routes) both read this, and the repair pass also matches on the
+# aliases so deployed rows still named Sunny/Luna/Kiwi get renamed on their
+# next reset. photos[0] is the local /uploads hero so the cards render even
+# when Unsplash is unreachable.
 VAN_PETS = {
-    "Sunny": {
+    "Dog": {
         "species": "dog",
         "breed": "Golden Retriever",
+        "aliases": ("Sunny",),
         "photos": [LOCAL_HERO_PHOTO["dog"]] + DOG_PHOTO_POOLS["Golden Retriever"][:3],
     },
-    "Luna": {
+    "Cat": {
         "species": "cat",
         "breed": "Maine Coon",
+        "aliases": ("Luna",),
         "photos": [LOCAL_HERO_PHOTO["cat"]] + CAT_PHOTO_POOLS["Maine Coon"][:3],
     },
-    "Kiwi": {
+    "Bird": {
         "species": "other",
         "breed": "Cockatiel",
-        "photos": [LOCAL_HERO_PHOTO["other"]] + BIRD_PHOTO_POOL,
+        "aliases": ("Kiwi",),
+        "photos": [LOCAL_HERO_PHOTO["other"]] + BIRD_PHOTO_POOLS["Cockatiel"][:3],
     },
 }
 
@@ -198,8 +217,13 @@ _breed_pet_index: dict[str, int] = {}
 
 
 def get_bot_photos(species: str, breed: str) -> list[str]:
-    pools = DOG_PHOTO_POOLS if species == "dog" else CAT_PHOTO_POOLS
-    pool = pools.get(breed, pools["Mixed" if species == "dog" else "Siamese"])
+    if species == "dog":
+        pools, fallback = DOG_PHOTO_POOLS, "Mixed"
+    elif species == "cat":
+        pools, fallback = CAT_PHOTO_POOLS, "Siamese"
+    else:
+        pools, fallback = BIRD_PHOTO_POOLS, "Cockatiel"
+    pool = pools.get(breed, pools[fallback])
     i = _breed_pet_index.get(breed, 0)
     _breed_pet_index[breed] = i + 1
     start = i % len(pool)
@@ -210,30 +234,22 @@ def assign_bot_photos(pet) -> list[str]:
     """Fresh deterministic photos for one bot pet. Used by the warm reset
     repair pass in demo_routes when a bot hero is a /uploads URL or collides
     with an already seen hero. Same per breed rotation as the cold seed."""
-    if pet.species not in ("dog", "cat"):
-        return [LOCAL_HERO_PHOTO["other"]] + BIRD_PHOTO_POOL
     return get_bot_photos(pet.species, pet.breed)
 
 
-def create_demo_baseline(session, sunny, luna, bot_dogs, bot_cats=None):
-    """Baseline demo state for van@petsmatch.app: 10 matches each for Sunny
-    and Luna plus 3 pending inbound likes for Sunny. bot_dogs must be the
-    bot-owned, non aggression-flagged dogs in creation order. bot_cats, when
-    given, are the bot-owned cats: Luna is a cat, so her matches come from
-    the worst scoring cats when at least 10 exist, else from the dog slice.
+def create_demo_baseline(session, van_dog, van_cat, bot_dogs, bot_cats=None):
+    """Baseline demo state for van@petsmatch.app: matches for Dog and Cat
+    plus 3 pending inbound likes for Dog. bot_dogs must be the bot-owned,
+    non aggression-flagged dogs in creation order. bot_cats, when given, are
+    the bot-owned cats and feed Cat's baseline the same way. Matches consume
+    the WORST scorers and are capped so at least 8 candidates that pass the
+    real discover gate stay unswiped per pet, so the swipe stack never runs
+    dry. Bird gets no baseline matches: its stack is untouched bird bots.
     Only calls session.add(), so it works with a sync Session or an
-    AsyncSession. Returns (sunny_matches, luna_matches, pending_targets)."""
+    AsyncSession. Returns (dog_matches, cat_matches, pending_targets)."""
     from app.models import Swipe, Match
-    from app.matching import compute_score, haversine
-
-    # Rank bot dogs by match score against Sunny so the baseline never drains
-    # the discover stack: the BEST scorers stay unswiped (and the top 3 become
-    # the pending inbound likes), while matches consume the WORST scorers,
-    # which the 0.70 discover gate would hide anyway. Deterministic (id
-    # tiebreaker) so warm resets rebuild the identical baseline every time.
+    from app.matching import compute_score, discover, haversine
     from app.routes.discover_routes import _pet_to_snapshot
-
-    s_snap = _pet_to_snapshot(sunny)
 
     def _score_against(t_snap, pet):
         p_snap = _pet_to_snapshot(pet)
@@ -241,28 +257,52 @@ def create_demo_baseline(session, sunny, luna, bot_dogs, bot_cats=None):
                          p_snap.latitude, p_snap.longitude)
         return compute_score(t_snap, p_snap, dist)[0]
 
-    ranked = sorted(bot_dogs, key=lambda d: (-_score_against(s_snap, d), str(d.id)))
+    def _pick_matches(target, pool, protected=(), keep=8, cap=10):
+        """Worst scorers become the matches, best stay unswiped. Capped so
+        at least `keep` pets that pass the real discover gate (score, safety,
+        radius) are left unswiped, so the discover stack never runs dry.
+        `protected` pets are never picked (the pending likes stay swipeable).
+        Deterministic (id tiebreaker) so warm resets rebuild the identical
+        baseline every time."""
+        t_snap = _pet_to_snapshot(target)
+        gate_ids = {
+            sc.pet_id
+            for sc in discover(t_snap, [_pet_to_snapshot(p) for p in pool],
+                               block_pairs=set(), k=max(len(pool), 1))
+        }
+        protected_ids = {p.id for p in protected}
+        spare = max(0, len(gate_ids) - keep)
+        ranked = sorted(pool, key=lambda p: (-_score_against(t_snap, p), str(p.id)))
+        picked = []
+        for p in reversed(ranked):
+            if len(picked) >= cap:
+                break
+            if p.id in protected_ids:
+                continue
+            if p.id in gate_ids:
+                # A gate-passing pet only becomes a match while more than
+                # `keep` of them would still be left in the stack.
+                if spare <= 0:
+                    continue
+                spare -= 1
+            picked.append(p)
+        return picked
 
-    if len(ranked) >= 23:
-        pending_targets = ranked[:3]        # best 3 -> Sunny's liked-you row
-        sunny_matches = ranked[-10:]        # worst scorers become the matches
-        luna_matches = ranked[-20:-10]
-    else:
-        # Tiny pool fallback: old creation-order slicing, nothing crashes.
-        pending_targets = ranked[:3]
-        sunny_matches = ranked[3:13]
-        luna_matches = ranked[13:23]
+    # Best 3 dogs -> Dog's pending liked-you row: they stay unswiped so the
+    # match celebration is always one like away.
+    d_snap = _pet_to_snapshot(van_dog)
+    ranked_dogs = sorted(bot_dogs, key=lambda d: (-_score_against(d_snap, d), str(d.id)))
+    pending_targets = ranked_dogs[:3]
 
-    # Luna is a cat: with enough non aggressive bot cats her matches come from
-    # the WORST scoring cats against her (same ranking idea as Sunny), so the
-    # baseline never holds a cross species match the app could not create.
-    # Databases seeded before Luna became a cat hold too few cats and keep the
-    # dog slice above, where Luna is still a dog anyway.
+    dog_matches = _pick_matches(van_dog, bot_dogs, protected=pending_targets)
+
+    # Cat matches only when the repaired pet really is a cat and cats exist,
+    # so the baseline never holds a cross species match the app could not
+    # create. Cat-poor databases just get a shorter all-cat baseline.
     cats = [c for c in (bot_cats or []) if not c.aggression_flag]
-    if len(cats) >= 10:
-        l_snap = _pet_to_snapshot(luna)
-        ranked_cats = sorted(cats, key=lambda c: (-_score_against(l_snap, c), str(c.id)))
-        luna_matches = ranked_cats[-10:]
+    cat_matches = []
+    if van_cat.species == "cat" and cats:
+        cat_matches = _pick_matches(van_cat, cats)
 
     def make_match(my_pet, bot_pet):
         # Both swipe directions (reciprocal like) ...
@@ -277,16 +317,16 @@ def create_demo_baseline(session, sunny, luna, bot_dogs, bot_cats=None):
             status="matched",
         ))
 
-    for bot_pet in sunny_matches:
-        make_match(sunny, bot_pet)
-    for bot_pet in luna_matches:
-        make_match(luna, bot_pet)
+    for bot_pet in dog_matches:
+        make_match(van_dog, bot_pet)
+    for bot_pet in cat_matches:
+        make_match(van_cat, bot_pet)
 
-    # Pending inbound likes: bot -> Sunny only (van hasn't swiped back yet).
+    # Pending inbound likes: bot -> Dog only (van hasn't swiped back yet).
     for bot_pet in pending_targets:
-        session.add(Swipe(from_pet_id=bot_pet.id, to_pet_id=sunny.id, decision="like"))
+        session.add(Swipe(from_pet_id=bot_pet.id, to_pet_id=van_dog.id, decision="like"))
 
-    return sunny_matches, luna_matches, pending_targets
+    return dog_matches, cat_matches, pending_targets
 
 
 def main(allow_drop=None):
@@ -305,7 +345,10 @@ def main(allow_drop=None):
     Base.metadata.create_all(engine)  # ensure tables exist (for SQLite)
 
     with Session(engine) as session:
-        existing = session.query(User).first()
+        # Skip only when the demo user already exists: real users may be
+        # present on a database that just had its demo rows hard-reset, and
+        # they must never block the reseed.
+        existing = session.query(User).filter_by(email="van@petsmatch.app").first()
         if existing:
             print("Seed data already exists. Skipping.")
             return
@@ -344,15 +387,20 @@ def main(allow_drop=None):
         session.flush()
         print(f"Created {len(users)} users")
 
-        # 41 pets: 27 dogs + 13 cats on curated 4K photos + van's bird. Order
+        # 41 pets: 17 dogs + 15 cats + 9 birds on curated 4K photos. Order
         # matters: owner = users[i // 2], so pets[0] and pets[1] belong to
-        # van@petsmatch.app. Luna is a cat so her matches can be cats too.
+        # van@petsmatch.app. Every van pet gets a same species bot pool big
+        # enough for a real discover stack (matching is same species only).
         pet_configs = [
-            # van@petsmatch.app pets
-            ("dog", "Golden Retriever", "Sunny", "m", 4, ["friendly", "playful", "curious"]),
-            ("cat", "Maine Coon", "Luna", "l", 5, ["energetic", "independent", "protective"]),
+            # van@petsmatch.app pets, named after their literal species
+            ("dog", "Golden Retriever", "Dog", "m", 4, ["friendly", "playful", "curious"]),
+            # Mainstream profile on purpose: an outlier (l/5/protective) only
+            # cleared the 0.70 gate against 1 of 14 bot cats, starving the stack.
+            ("cat", "Maine Coon", "Cat", "m", 4, ["friendly", "playful", "independent"]),
             # bot1 pets
-            ("dog", "Golden Retriever", "Waffles", "m", 3, ["friendly", "calm", "playful"]),
+            # Mirrors Dog's profile so the gate passes at its 7km jitter and
+            # the discover stack holds 8, not 7.
+            ("dog", "Golden Retriever", "Waffles", "m", 4, ["friendly", "playful", "curious"]),
             ("dog", "Labrador Retriever", "Moose", "l", 4, ["friendly", "energetic", "protective"]),
             # bot2 pets
             ("dog", "Golden Retriever", "Honey", "m", 3, ["calm", "friendly", "curious"]),
@@ -377,39 +425,39 @@ def main(allow_drop=None):
             ("dog", "Mixed", "Rocket", "l", 5, ["energetic", "protective", "independent"]),
             # bot9 pets
             ("cat", "Siamese", "Miso", "s", 2, ["curious", "independent"]),
-            ("cat", "Maine Coon", "Clover", "l", 3, ["friendly", "calm"]),
+            ("cat", "Maine Coon", "Clover", "m", 4, ["friendly", "playful", "independent"]),
             # bot10 pets
-            ("cat", "Bengal", "Juniper", "m", 4, ["playful", "energetic", "curious"]),
-            ("cat", "British Shorthair", "Sable", "m", 2, ["calm", "independent"]),
-            # bot11 pets
-            ("dog", "Golden Retriever", "Cider", "m", 4, ["friendly", "playful", "calm"]),
-            ("dog", "Labrador Retriever", "Bailey", "l", 4, ["friendly", "energetic", "curious"]),
-            # bot12 pets
-            ("dog", "Siberian Husky", "Blizzard", "l", 5, ["energetic", "independent", "protective"]),
-            ("dog", "Beagle", "Peanut", "m", 3, ["curious", "playful", "friendly"]),
-            # bot13 pets
-            ("dog", "Corgi", "Waddles", "m", 5, ["playful", "friendly", "energetic"]),
-            ("dog", "French Bulldog", "Tofu", "m", 2, ["calm", "friendly", "curious"]),
-            # bot14 pets
-            ("dog", "Pug", "Dumpling", "s", 2, ["calm", "playful", "friendly"]),
-            ("dog", "Shiba Inu", "Yuki", "m", 3, ["independent", "curious", "calm"]),
-            # bot15 pets (cats, so Luna's cat baseline has a big enough pool)
-            ("cat", "Siamese", "Bandit", "m", 4, ["playful", "energetic", "curious"]),
-            ("cat", "Maine Coon", "Clementine", "m", 3, ["friendly", "calm", "playful"]),
-            # bot16 pets
-            ("dog", "Golden Retriever", "Marley", "l", 4, ["friendly", "energetic", "protective"]),
-            ("dog", "Labrador Retriever", "Willow", "m", 3, ["calm", "friendly", "curious"]),
-            # bot17 pets (cats, so Luna's cat baseline has a big enough pool)
-            ("cat", "Bengal", "Copper", "m", 4, ["playful", "curious", "energetic"]),
-            ("cat", "British Shorthair", "Pumpkin", "m", 4, ["playful", "friendly", "curious"]),
+            ("cat", "Bengal", "Juniper", "m", 4, ["friendly", "playful", "independent"]),
+            ("cat", "British Shorthair", "Sable", "m", 4, ["friendly", "playful", "independent"]),
+            # bot11 pets (birds, sized xs/s so they pass safety against Bird)
+            ("other", "Cockatiel", "Mango", "xs", 3, ["curious", "playful", "friendly"]),
+            ("other", "Cockatiel", "Pip", "xs", 3, ["curious", "playful", "friendly"]),
+            # bot12 pets (birds)
+            ("other", "Cockatiel", "Skye", "s", 3, ["curious", "playful", "friendly"]),
+            ("other", "Parakeet", "Pico", "xs", 3, ["curious", "playful", "friendly"]),
+            # bot13 pets (birds)
+            ("other", "Parakeet", "Chirp", "xs", 4, ["playful", "energetic", "curious"]),
+            ("other", "Parakeet", "Kiki", "xs", 3, ["curious", "friendly", "playful"]),
+            # bot14 pets (birds)
+            ("other", "Macaw", "Rio", "s", 3, ["playful", "curious", "friendly"]),
+            ("other", "Macaw", "Azul", "s", 4, ["energetic", "curious", "friendly"]),
+            # bot15 pets (cats, so Cat's baseline has a big enough pool)
+            ("cat", "Siamese", "Bandit", "m", 4, ["friendly", "playful", "independent"]),
+            ("cat", "Maine Coon", "Clementine", "m", 4, ["friendly", "playful", "independent"]),
+            # bot16 pets (cats, tuned toward Cat's own energy and tags)
+            ("cat", "Maine Coon", "Marble", "l", 5, ["energetic", "independent", "protective"]),
+            ("cat", "Bengal", "Cleo", "m", 4, ["friendly", "playful", "independent"]),
+            # bot17 pets (cats, so Cat's baseline has a big enough pool)
+            ("cat", "Bengal", "Copper", "m", 4, ["friendly", "playful", "independent"]),
+            ("cat", "British Shorthair", "Pumpkin", "m", 4, ["friendly", "playful", "independent"]),
             # bot18 pets
-            ("cat", "Siamese", "Pixel", "s", 3, ["curious", "independent", "playful"]),
-            ("cat", "Maine Coon", "Nimbus", "l", 3, ["friendly", "calm"]),
+            ("cat", "Siamese", "Pixel", "m", 4, ["independent", "playful", "friendly"]),
+            ("cat", "Maine Coon", "Nimbus", "l", 4, ["friendly", "playful", "independent"]),
             # bot19 pets
-            ("cat", "Bengal", "Saffron", "m", 4, ["playful", "energetic", "curious"]),
-            ("cat", "British Shorthair", "Pebbles", "m", 2, ["calm", "independent"]),
+            ("cat", "Bengal", "Saffron", "m", 4, ["friendly", "playful", "independent"]),
+            ("cat", "British Shorthair", "Pebbles", "m", 4, ["friendly", "playful", "independent"]),
             # van's third pet: a bird, so the app shows the realistic bird photo
-            ("other", "Cockatiel", "Kiwi", "xs", 3, ["curious", "playful", "friendly"]),
+            ("other", "Cockatiel", "Bird", "xs", 3, ["curious", "playful", "friendly"]),
         ]
         # The trailing bird belongs to van (index 0), not users[i // 2].
         VAN_BIRD_INDEX = len(pet_configs) - 1
@@ -422,11 +470,7 @@ def main(allow_drop=None):
             vaccinated = i not in (7, 13)  # Biscuit, Mochi unverified
             aggressive = i == 17  # Rocket, tests the safety filter
 
-            if species == "other":
-                # Birds keep the local /uploads hero, there is no remote bird
-                # breed pool. Applies to van's Kiwi and any future bot bird.
-                photos = [LOCAL_HERO_PHOTO["other"]] + BIRD_PHOTO_POOL
-            elif owner is users[0]:
+            if owner is users[0]:
                 # Van's pets use the canonical VAN_PETS photos (local /uploads
                 # hero first so cards render even when Unsplash is down),
                 # shared with the warm reset repair pass in demo_routes.
@@ -457,19 +501,20 @@ def main(allow_drop=None):
         print(f"Created {len(pets)} pets")
 
         # ------------------------------------------------------------------
-        # Matches + pending likes for van@petsmatch.app (Sunny + Luna).
+        # Matches + pending likes for van@petsmatch.app (Dog + Cat).
         #
-        # 20 matches: Sunny matches 10 bot pets, Luna matches 10 bot pets.
         # A real Match needs BOTH swipe directions (van's pet -> bot AND
         # bot -> van's pet) plus a Match row, mirroring swipe_routes.create_swipe
         # (pet_a = the pet that swiped last, here van's pet; pet_b = the bot pet).
         #
-        # Species must line up with the app's matching filter: Sunny is a dog
-        # and Luna is a cat, so Sunny matches dogs and Luna matches cats.
+        # Species must line up with the app's matching filter: Dog matches
+        # dogs and Cat matches cats. Bird starts with no matches, just a
+        # full stack of bird bots in discover.
         # ------------------------------------------------------------------
-        sunny, luna = pets[0], pets[1]
+        van_dog, van_cat = pets[0], pets[1]
 
-        # Bot owned dogs and cats (skip Sunny/Luna themselves and Kiwi).
+        # Bot owned dogs and cats (skip van's own pets, pets[2:] and the
+        # trailing Bird is van's too, but it is neither dog nor cat).
         # Skip Rocket (aggression_flag) so we never match into a safety-flagged pet.
         bot_dogs = [
             p for p in pets[2:]
@@ -480,15 +525,15 @@ def main(allow_drop=None):
             if p.species == "cat" and not p.aggression_flag
         ]
 
-        sunny_matches, luna_matches, pending_targets = create_demo_baseline(
-            session, sunny, luna, bot_dogs, bot_cats
+        dog_matches, cat_matches, pending_targets = create_demo_baseline(
+            session, van_dog, van_cat, bot_dogs, bot_cats
         )
 
-        total_matches = len(sunny_matches) + len(luna_matches)
+        total_matches = len(dog_matches) + len(cat_matches)
 
         session.commit()
         print(f"Created {total_matches} matches "
-              f"(Sunny: {len(sunny_matches)}, Luna: {len(luna_matches)}) and "
+              f"(Dog: {len(dog_matches)}, Cat: {len(cat_matches)}) and "
               f"{len(pending_targets)} pending inbound likes.")
 
         # Print summary
