@@ -62,4 +62,4 @@ Dropped a branch? Set its row to "dropped" on `master`, then delete the branch. 
 
 | Number | Branch | Date made | What it does | Result |
 |---|---|---|---|---|
-| 001 | chore/001-repo-standard-2026-12-14 | 2026-12-14 | Repo Standard: card, README, rules, branch log | open |
+| 001 | chore/001-repo-standard-2026-12-14 | 2026-12-14 | Repo Standard: card, README, rules, branch log | merged |
